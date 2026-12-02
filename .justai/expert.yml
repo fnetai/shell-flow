@@ -1,0 +1,28 @@
+# What shell-flow tells justai expert about itself.
+#
+# No `persona:` line: this repo is a Flownet node, not a persona.
+# No `dataset:` line: fnetai/expert-sync defaults to `flownet`, the dataset the key is scoped to.
+
+sources:
+  # The node: src/index.js (the runner, conditions, expressions), src/core/ (ProcessManager,
+  # ShellError), src/executors/ (spawning commands, script mode, every builtin) and src/utils/
+  # (templates, retry, timeout). The search recurses, so this one entry covers all of them. The
+  # published 0.4.2 was built from exactly these files. They are declared so that a question about
+  # how something is implemented can be answered from the code as well as from the documents.
+  - dir: src
+    patterns: ["*.js"]
+
+# NOT declared:
+#   readme.md        a general introduction. The documents in .justai/expert/ cover the same ground
+#                    with measured output, and two texts that answer the same question compete for
+#                    the same search.
+#   fnet/how-to.md   the developer guide. Several of its examples do not work in 0.4.2: `file::copy`
+#                    with `source`/`destination`, `time::diff` with `start`/`end`, `exit` with
+#                    `{{a ? 0 : 1}}`, `result.exitCode` after an `exit`, a top-level `fork` beside
+#                    `commands`, and a group's own `onError: continue` after a timeout. The third
+#                    deep document lists them. Until the guide is revised, the documents here are the
+#                    ones measured against the code.
+#   tests/           about sixty small .fnet inputs for the node's own test commands, and a helper
+#                    server. Several write to /tmp or call httpbin.org.
+#   cli/, fnet/      the test harness and the publish target.
+#   fnode.yml        the project file. Its commands are the test runner; the index describes them.
