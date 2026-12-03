@@ -14,6 +14,7 @@ summary: |
   does not reach the next one; use `wdir:` instead.
 
 queries:
+  # Questions
   - "How do I run a command group in another directory?"
   - "How do I set environment variables for a frun command?"
   - "Why does cd not work between steps?"
@@ -22,6 +23,24 @@ queries:
   - "How do I pass an argument into an environment variable?"
   - "What does useScript do?"
   - "In which directory does frun run commands?"
+
+  # Noun/keyword phrases
+  - "wdir:"
+  - "env:"
+  - "useScript: true"
+  - "Working directory of a step"
+  - "Environment variables of a command group"
+
+  # Imperative/task forms
+  - "Run a command group in another folder"
+  - "Set an environment variable for a command group"
+  - "Build a sub-project from the root project"
+  - "Pass an argument into an environment variable"
+  - "Keep shell state between steps"
+
+  # Symptoms
+  - "cd does not carry over to the next step"
+  - "pwd still prints the project folder after cd"
 ---
 
 # Set working directory and environment for steps

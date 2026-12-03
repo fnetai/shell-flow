@@ -15,6 +15,7 @@ summary: |
   is not yet there when the templates are filled in.
 
 queries:
+  # Questions
   - "How do I use the output of a command in the next step?"
   - "How do I capture stdout in a frun command group?"
   - "What is {{$.name}} in @fnet/shell-flow?"
@@ -23,7 +24,28 @@ queries:
   - "How do I get the current git branch into a later command?"
   - "What is the difference between capture:: and pipe::?"
   - "How do I remove the trailing newline of captured output?"
+
+  # Noun/keyword phrases
   - "capture::name::command syntax"
+  - "capture::"
+  - "pipe::"
+  - "{{$.name}}"
+  - "{{$.ver.items.0.stdout}}"
+  - "stdout, stderr, code"
+  - "Runtime context $"
+
+  # Imperative/task forms
+  - "Use the output of a command in the next step"
+  - "Capture the stdout of a command"
+  - "Get the current git branch into a variable"
+  - "Trim the output of a command"
+  - "Read the exit code of a captured command"
+
+  # Symptoms
+  - "My captured value is empty in the next step"
+  - "{{$.ver.items.0.stdout}} prints nothing inside steps:"
+  - "The captured output has a trailing newline"
+  - "The captured command printed nothing to the terminal"
 ---
 
 # Use the output of one step in a later step

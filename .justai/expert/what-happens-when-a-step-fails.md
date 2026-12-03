@@ -15,6 +15,7 @@ summary: |
   only that block.
 
 queries:
+  # Questions
   - "What happens when a step fails in a frun command?"
   - "What is the exit code of frun when a command fails?"
   - "How do I continue after a failing step?"
@@ -23,10 +24,34 @@ queries:
   - "Why did my command group stop without an error message?"
   - "How do I use frun in CI and fail the job on error?"
   - "How do I end a command group with a specific exit code?"
-  - "onError stop continue throw"
   - "Why did the step after a failed parallel block still run?"
   - "How do I stop the whole group when a nested block fails?"
   - "How do I run deploy only when the parallel tests passed?"
+
+  # Noun/keyword phrases
+  - "onError stop continue throw"
+  - "onError"
+  - "onError: continue"
+  - "onError: throw"
+  - "Exit code of frun"
+  - "Exit code 127"
+  - "|| true"
+  - "exit: 0"
+  - "frun in CI"
+
+  # Imperative/task forms
+  - "Continue after a failing step"
+  - "Ignore the failure of one step"
+  - "Fail a CI job when a command group fails"
+  - "End a command group with a chosen exit code"
+  - "Stop the whole group when a nested block fails"
+  - "Run deploy only when the parallel tests passed"
+
+  # Symptoms
+  - "My command group stopped without an error message"
+  - "The step after a failed nested block still ran"
+  - "frun exits with 0 although a parallel command failed"
+  - "frun ended with exit code 127"
 ---
 
 # What happens when a step fails

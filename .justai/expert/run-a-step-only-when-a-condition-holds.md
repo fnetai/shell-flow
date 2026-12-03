@@ -13,6 +13,7 @@ summary: |
   `contains`, `gt`, `gte`, `lt`, `lte`, `exists`. A skipped block is not a failure.
 
 queries:
+  # Questions
   - "How do I run a step only when an argument is given?"
   - "How do I make a step conditional in a frun command?"
   - "What does when do in @fnet/shell-flow?"
@@ -21,7 +22,26 @@ queries:
   - "How do I run steps only in production?"
   - "Which conditions does when support?"
   - "How do I skip a step when a flag is not set?"
+
+  # Noun/keyword phrases
   - "if else in Flownet command groups"
+  - "when:"
+  - "when: { equal: [a, b] }"
+  - "when: { exists: ./file }"
+  - "when: { not: value }"
+  - "equal, not, contains, gt, gte, lt, lte, exists"
+  - "Conditional step"
+
+  # Imperative/task forms
+  - "Run a step only when a flag is given"
+  - "Run a step only if a file exists"
+  - "Skip a step when a flag is not set"
+  - "Run steps only in production"
+  - "Install dependencies only when node_modules is missing"
+  - "Write an if and an else in a command group"
+
+  # Symptoms
+  - "My when: condition on an earlier result never holds"
 ---
 
 # Run a step only when a condition holds

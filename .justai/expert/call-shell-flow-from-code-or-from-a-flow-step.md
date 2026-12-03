@@ -14,6 +14,7 @@ summary: |
   built-in step `shell:`. A failing command does not throw; read `exitCode`.
 
 queries:
+  # Questions
   - "How do I run shell commands from a Flownet flow?"
   - "What does the shell step do in a flow?"
   - "How do I call @fnet/shell-flow from JavaScript?"
@@ -24,6 +25,29 @@ queries:
   - "What is ProcessManager in @fnet/shell-flow?"
   - "How do I pass my own values to the templates of shell-flow?"
   - "Why did my process exit with a non-zero code after a shell step?"
+
+  # Noun/keyword phrases
+  - "@fnet/shell-flow API"
+  - "shell step"
+  - "shell: flow step"
+  - "commands, parallel, context, env, wdir, onError, retry"
+  - "exitCode, error, errors"
+  - "ProcessManager"
+  - "captureName"
+  - "Node that runs shell commands"
+
+  # Imperative/task forms
+  - "Run shell commands from a flow"
+  - "Run shell commands from JavaScript"
+  - "Run a command and read its output in code"
+  - "Pass my own values to the command templates"
+  - "Check whether a shell step failed"
+  - "Share one ProcessManager between several calls"
+
+  # Symptoms
+  - "My process exits with a non-zero code after a shell step"
+  - "A failing command did not throw"
+  - "The exit: step ended my whole process"
 ---
 
 # Call `@fnet/shell-flow` from code or from a flow step
