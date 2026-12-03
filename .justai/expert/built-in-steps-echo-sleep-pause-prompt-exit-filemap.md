@@ -16,6 +16,7 @@ summary: |
   the user, `exit:` ends the run with a code, and `filemap:` copies files into a folder.
 
 queries:
+  # Questions
   - "How do I print a message in a frun command group?"
   - "How do I wait a few seconds between steps?"
   - "How do I ask for confirmation before a step?"
@@ -23,8 +24,30 @@ queries:
   - "How do I stop a command group early?"
   - "How do I pause until the user presses Enter?"
   - "What does filemap do in a command group?"
-  - "prompt::confirm abort default"
   - "How do I confirm before publishing?"
+
+  # Noun/keyword phrases
+  - "prompt::confirm abort default"
+  - "Built-in steps"
+  - "echo:"
+  - "sleep:"
+  - "pause:"
+  - "prompt::confirm"
+  - "prompt::text"
+  - "exit:"
+  - "filemap:"
+  - "@fnet/filemap"
+
+  # Imperative/task forms
+  - "Print a message in a command group"
+  - "Wait between two steps"
+  - "Ask for confirmation before publishing"
+  - "Ask the user for a value"
+  - "End a command group early"
+  - "Copy files into a folder from a command group"
+
+  # Symptoms
+  - "Answering no at the prompt did not stop the group"
 ---
 
 # Built-in steps: echo, sleep, pause, prompt, exit, filemap

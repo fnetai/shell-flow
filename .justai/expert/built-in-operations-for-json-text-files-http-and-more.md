@@ -18,6 +18,7 @@ summary: |
   without a shell tool: parse JSON, check a file, call a URL, compare values.
 
 queries:
+  # Questions
   - "How do I parse JSON in a frun command group?"
   - "How do I check whether a file exists in a command group?"
   - "How do I make an HTTP request from a command group?"
@@ -25,11 +26,43 @@ queries:
   - "How do I assert a value in a command group?"
   - "How do I set an environment variable during a run?"
   - "Which built-in operations does @fnet/shell-flow have?"
+  - "Why is my built-in step run as a shell command?"
+  - "How do I write a smoke test for my node as a command group?"
+
+  # Noun/keyword phrases
   - "file::copy from to"
   - "time::diff from to unit"
   - "json::parse json::get json::stringify"
-  - "Why is my built-in step run as a shell command?"
-  - "How do I write a smoke test for my node as a command group?"
+  - "Built-in operations"
+  - "json::parse"
+  - "file::read"
+  - "file::exists"
+  - "http::get"
+  - "http::post"
+  - "assert::equal"
+  - "assert::contains"
+  - "env::set"
+  - "hash::sha256"
+  - "encode::base64"
+  - "txt::split"
+  - "time::now"
+  - "Smoke test command group"
+
+  # Imperative/task forms
+  - "Parse JSON in a command group"
+  - "Read a file into a variable"
+  - "Check that a file exists before a step"
+  - "Make an HTTP request from a command group"
+  - "Assert the output of a node in a command group"
+  - "Write a smoke test for a node"
+  - "Hash or encode a text in a command group"
+  - "Measure the time between two steps"
+
+  # Symptoms
+  - "My built-in step is run as a shell command"
+  - "An assert failed and frun printed nothing"
+  - "http::get returned 404 but the step did not fail"
+  - "time::add joined the numbers instead of adding them"
 ---
 
 # Built-in operations for JSON, text, files, HTTP and more

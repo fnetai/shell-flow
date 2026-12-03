@@ -13,6 +13,7 @@ summary: |
   with exit code 124 when the block takes longer.
 
 queries:
+  # Questions
   - "How do I retry a failing command in a frun group?"
   - "How do I set a timeout for a step?"
   - "What does retry::3:: mean?"
@@ -22,6 +23,30 @@ queries:
   - "What exit code does a timeout give?"
   - "Does a timeout kill the running command?"
   - "How do I wait for a server to come up?"
+
+  # Noun/keyword phrases
+  - "retry::"
+  - "retry::5::"
+  - "retry:"
+  - "timeout:"
+  - "attempts, delay, factor, maxDelay, codes"
+  - "Exit code 124"
+  - "Retry with a growing pause"
+
+  # Imperative/task forms
+  - "Retry a failing step"
+  - "Wait for a server to come up"
+  - "Set a time limit for a block"
+  - "Configure retry attempts and delay"
+  - "Retry on a specific exit code"
+
+  # Symptoms
+  - "My command was not retried"
+  - "retry: 5 only tries three times"
+  - "curl exits with 7 and is not retried"
+  - "frun ended with exit code 124"
+  - "The command kept running after the timeout"
+  - "onError: continue did not cover the timeout"
 ---
 
 # Retry a step or limit its time

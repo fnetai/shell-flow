@@ -14,6 +14,7 @@ summary: |
   projects alike.
 
 queries:
+  # Questions
   - "How do I define a command in a Flownet project?"
   - "How do I run a command group with frun?"
   - "How do I list the commands of a Flownet project?"
@@ -21,11 +22,37 @@ queries:
   - "How do I add a description to a frun command?"
   - "How do I call one command group from another?"
   - "What is the difference between frun and fnode run?"
-  - "Command group not found in fnode.yml"
   - "How do I keep commands in a separate file?"
   - "How do I make a command group only for one tag or platform?"
   - "Why is one step of my command group silently skipped?"
   - "How do I write a command that contains a colon in YAML?"
+
+  # Noun/keyword phrases
+  - "commands:"
+  - "commands section of fnode.yml"
+  - "Command group"
+  - "frun"
+  - "frun --list"
+  - "fnode run"
+  - "fnet run"
+  - "description, usage, steps"
+  - "t::darwin::open-dist"
+
+  # Imperative/task forms
+  - "Define a command group"
+  - "Run a command group"
+  - "List the command groups of a project"
+  - "Add a description to a command group"
+  - "Call one command group from another"
+  - "Keep command groups in a separate file"
+  - "Make a command group for one platform only"
+  - "Quote a command that contains a colon"
+
+  # Symptoms
+  - "Command group not found in fnode.yml"
+  - "Error: Command group 'x' not found in fnode.yml"
+  - "A step of my command group is skipped without a message"
+  - "A step that contains a colon and a space never runs"
 ---
 
 # Define command groups and run them with `frun`

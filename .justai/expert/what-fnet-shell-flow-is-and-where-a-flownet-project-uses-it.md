@@ -13,6 +13,7 @@ summary: |
   section of every Flownet project file is its input, and `frun <group>` runs one group of it.
 
 queries:
+  # Questions
   - "What is @fnet/shell-flow?"
   - "What does the shell-flow node do in Flownet?"
   - "What runs the commands section of fnode.yml?"
@@ -20,7 +21,26 @@ queries:
   - "How are frun and @fnet/shell-flow related?"
   - "Do I need npm scripts or a Makefile in a Flownet project?"
   - "Where do I define build and test tasks of a Flownet project?"
+
+  # Noun/keyword phrases
   - "Flownet task runner"
+  - "@fnet/shell-flow"
+  - "fnetai/shell-flow"
+  - "shell-flow"
+  - "commands: section"
+  - "Command runner"
+  - "npm scripts in a Flownet project"
+  - "Makefile in a Flownet project"
+  - "Node that runs shell commands described in YAML"
+
+  # Imperative/task forms
+  - "Understand what @fnet/shell-flow is for"
+  - "Define the build and test tasks of a Flownet project"
+  - "Find what a command group can do"
+  - "Replace npm scripts with command groups"
+
+  # Symptoms
+  - "There are no scripts in the package.json of my Flownet project"
 ---
 
 # What `@fnet/shell-flow` is and where a Flownet project uses it

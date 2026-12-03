@@ -15,6 +15,7 @@ summary: |
   Ctrl+C or an `exit:` step stops them together with their child processes.
 
 queries:
+  # Questions
   - "How do I run commands in parallel in a Flownet project?"
   - "How do I start a dev server from a command group?"
   - "What is the difference between parallel and fork?"
@@ -24,6 +25,27 @@ queries:
   - "Does frun wait for forked processes?"
   - "How do I stop forked processes at the end of a command group?"
   - "Can I mix sequential and parallel steps?"
+
+  # Noun/keyword phrases
+  - "parallel:"
+  - "fork:"
+  - "parallel vs fork"
+  - "Background process"
+  - "Dev server command group"
+  - "Ctrl+C"
+
+  # Imperative/task forms
+  - "Run commands in parallel"
+  - "Start a server in the background"
+  - "Run a watcher and a server together"
+  - "Start a server, test it and stop it"
+  - "Stop forked processes at the end of a group"
+  - "Test the HTTP mode of a node from a command group"
+
+  # Symptoms
+  - "frun does not exit after my steps are done"
+  - "The step after a failed parallel block still ran"
+  - "The output of my parallel commands is mixed"
 ---
 
 # Run steps in parallel or in the background

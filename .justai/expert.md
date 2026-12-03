@@ -13,12 +13,22 @@ summary: |
   or `fnet.yml`. Each line below names one document and the question it answers.
 
 queries:
+  # Questions
   - "What is the fnetai/shell-flow repo?"
   - "Where is the documentation of @fnet/shell-flow?"
   - "Which documents explain the commands section of a Flownet project file?"
-  - "Index of @fnet/shell-flow documents"
   - "What should I read before writing commands in fnode.yml?"
   - "Which version of @fnet/shell-flow do these documents describe?"
+
+  # Noun/keyword phrases
+  - "Index of @fnet/shell-flow documents"
+  - "@fnet/shell-flow"
+  - "fnetai/shell-flow documents"
+  - "Command group documents"
+
+  # Imperative/task forms
+  - "Find the document for a command group feature"
+  - "Start learning command groups"
 ---
 
 # `@fnet/shell-flow`

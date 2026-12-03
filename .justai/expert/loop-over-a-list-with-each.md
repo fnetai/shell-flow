@@ -13,13 +13,30 @@ summary: |
   `txt::split`, stored in `$`.
 
 queries:
+  # Questions
   - "How do I loop over a list in a frun command?"
   - "How do I run a command for each item?"
   - "What does each:: do in @fnet/shell-flow?"
   - "How do I build every package in a list?"
   - "How do I iterate over a JSON array in a command group?"
-  - "each::item::$.list syntax"
   - "How do I split a comma separated argument and loop over it?"
+
+  # Noun/keyword phrases
+  - "each::item::$.list syntax"
+  - "each::"
+  - "each::t::$.targets"
+  - "Loop in a command group"
+  - "For each item"
+
+  # Imperative/task forms
+  - "Loop over a list in a command group"
+  - "Run steps once per item"
+  - "Loop over the items of a JSON array"
+  - "Split an argument and loop over the parts"
+  - "Build several packages with one command"
+
+  # Symptoms
+  - "My each:: group fails because the path is not a list"
 ---
 
 # Loop over a list with `each::`

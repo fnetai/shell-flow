@@ -17,7 +17,7 @@ summary: |
   inside `tests/`, and an npm target.
 
 queries:
-  - "Show me a real Flownet node project with several source files"
+  # Questions
   - "How is the @fnet/shell-flow repo organized?"
   - "How do I build and test the shell-flow repo?"
   - "How do I split a Flownet node into several modules?"
@@ -27,6 +27,31 @@ queries:
   - "How do I organise many tests of a node into command groups?"
   - "Can a Flownet project contain another Flownet project?"
   - "How is @fnet/shell-flow published to npm?"
+
+  # Noun/keyword phrases
+  - "fnetai/shell-flow"
+  - "Multi-file node"
+  - "s::runtime.type: bun"
+  - "dts: true"
+  - "Type declarations"
+  - "Named exports"
+  - "tests/*.fnet"
+  - "test-all"
+  - "frun node-deploy"
+
+  # Imperative/task forms
+  - "Show me a real Flownet node project with several source files"
+  - "Split a node into several modules"
+  - "Export more than the default function"
+  - "Generate type declarations for a node"
+  - "Build a node with Bun"
+  - "Organise the tests of a node into command groups"
+  - "Add a test case to a node"
+  - "Build and test the shell-flow repo"
+  - "Publish a node to npm"
+
+  # Symptoms
+  - "A test case that is expected to fail stops the group"
 ---
 
 # The shell-flow repo as an example node project

@@ -13,6 +13,7 @@ summary: |
   gives a default and `{{args.name!}}` makes the argument required.
 
 queries:
+  # Questions
   - "How do I pass arguments to a frun command?"
   - "How do I use a command line option inside a command group?"
   - "What does {{args.name}} mean in fnode.yml commands?"
@@ -20,9 +21,34 @@ queries:
   - "How do I make an argument required in a frun command?"
   - "How do I read --dry-run inside a command group?"
   - "How do I pass positional arguments to frun?"
-  - "Template syntax of @fnet/shell-flow"
   - "Why did my flag take the next word as its value?"
   - "What is in the context of a frun command?"
+
+  # Noun/keyword phrases
+  - "Template syntax of @fnet/shell-flow"
+  - "{{args.name}}"
+  - "{{args.name || world}}"
+  - "{{args.target!}}"
+  - "{{args.watch ? --watch}}"
+  - "args.options"
+  - "args, argv, projectType"
+  - "--no-cache"
+  - "Default value of an argument"
+  - "Required argument"
+  - "Positional arguments"
+
+  # Imperative/task forms
+  - "Pass an argument to a command group"
+  - "Give an argument a default value"
+  - "Make an argument required"
+  - "Read a flag inside a command group"
+  - "Read positional words in a command group"
+  - "Forward an option to fnode build"
+
+  # Symptoms
+  - "My flag took the next word as its value"
+  - "The group ended with exit code 1 and printed nothing"
+  - "An argument with spaces broke my command"
 ---
 
 # Pass arguments to a command group
