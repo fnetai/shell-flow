@@ -3,6 +3,15 @@ import { promisify } from 'node:util';
 
 const treeKillAsync = promisify(treeKill);
 
+// What an error nobody caught says, on standard error: its stack, or the value as it is.
+function report(error) {
+  try {
+    console.error(error instanceof Error ? (error.stack || error.message) : error);
+  } catch {
+    // Standard error may be gone; the exit code still says it.
+  }
+}
+
 export default class ProcessManager {
   #processes = new Set();
   #cleanup;
@@ -12,7 +21,9 @@ export default class ProcessManager {
   constructor({ gracefulTimeout = 1500 } = {}) {
     this.#gracefulTimeout = gracefulTimeout;
 
-    this.#cleanup = async (signal) => {
+    // signal: the process was asked to stop (SIGINT, SIGTERM), and stops by it again so that
+    // the parent sees it. code: the process ends with this code (an error nobody caught).
+    this.#cleanup = async (signal, code) => {
       // Prevent multiple cleanup calls
       if (this.#isExiting) {
         // If already exiting, just return - the existing cleanup will handle it
@@ -30,6 +41,8 @@ export default class ProcessManager {
 
         // Small delay to ensure all logs are flushed
         await new Promise(resolve => setTimeout(resolve, 100));
+
+        if (code !== undefined) process.exit(code);
 
         // If this was triggered by a signal, send the same signal to the process
         // This allows the parent process to handle the exit properly
@@ -50,8 +63,10 @@ export default class ProcessManager {
     // Pre-bind handler references so we can cleanly remove them later
     this._onSigint = () => this.#cleanup('SIGINT');
     this._onSigterm = () => this.#cleanup('SIGTERM');
-    this._onUncaught = async (_err) => { await this.#cleanup('SIGTERM'); };
-    this._onUnhandled = async (_reason) => { await this.#cleanup('SIGTERM'); };
+    // An error nobody caught is said, then the children are stopped and the process ends with 1.
+    // (It used to end by SIGTERM, exit 143, without a word.)
+    this._onUncaught = async (error) => { report(error); await this.#cleanup(undefined, 1); };
+    this._onUnhandled = async (reason) => { report(reason); await this.#cleanup(undefined, 1); };
 
     // Add signal handlers
     this.addSignalHandlers();

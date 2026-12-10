@@ -142,6 +142,11 @@ A `ProcessManager` tracks the processes that are started and ends them, with the
 on Ctrl+C or a termination signal. Each call creates its own unless you pass one. Pass one
 shared instance when several calls belong to one program; `frun` does this.
 
+It also watches for an error that nothing caught (an exception, a rejected promise) in the
+program it lives in: it prints the error and its stack on standard error, ends the children
+and exits with 1. Up to 0.4.2 it ended the children and stopped the program by SIGTERM (exit
+143) without a word, so a program that created one hid such errors (fnetai/cli#128).
+
 ## Related
 
 - The syntax of `commands`: `define-command-groups-and-run-them-with-frun.md`
