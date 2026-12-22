@@ -151,6 +151,20 @@ describe.skipIf(process.platform === 'win32')('a run that is told to end', () =>
   }, 30_000);
 });
 
+describe.skipIf(process.platform === 'win32')('the program is the root', () => {
+  test('what a command put into the background lives on for the next ones, and ends with the program, in order', async () => {
+    const one = program(700);
+    const check = `kill -0 $(cut -d" " -f1 "${/"([^"]*said-\d+)"/.exec(one.command)[1]}") && echo there >&2`;
+    const { by, left, err } = await ends(runs({ commands: [`${one.command} & sleep 0.6`, check] }), [], () => {});
+    expect({ by, left, err: err.trim(), alive: alive(one.pid()), heard: one.heard() }).toEqual({ by: 0, left: 0, err: 'there', alive: false, heard: ['TERM', 'tidy'] });
+  }, 30_000);
+
+  test('a captured command waits for what its background jobs write, however long they are silent', async () => {
+    const { by, err } = await ends(flow(`const { got } = await run({ commands: [{ 'capture::got': 'for i in 1 2; do (sleep 5.5; echo done $i) & done' }] }); console.error(got.items[0].stdout.trim().split('\\n').sort().join());`), [], () => {});
+    expect({ by, err: err.trim() }).toEqual({ by: 0, err: 'done 1,done 2' });
+  }, 30_000);
+});
+
 describe.skipIf(process.platform === 'win32')('gracefulTimeout', () => {
   test('as text is a number; a duration says nothing, and the five seconds count', async () => {
     const [text, duration] = [program('ignores'), program('ignores')];

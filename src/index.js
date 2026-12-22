@@ -400,7 +400,7 @@ export default async function ({
         : fullContext;
 
       for (let cmd of commands) {
-        await run.mayGoOn();
+        if (run.isHeld) await run.mayGoOn();
         try {
           // Store original command before template processing (needed for json::stringify)
           const originalCmd = cmd;
