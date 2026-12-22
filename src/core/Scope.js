@@ -30,6 +30,8 @@ export default class Scope {
   #parent;
   #children = new Set();
   #subScopes = new Set();
+  #forks = 0;
+  #released = false;
   #marks;
   #starts = new Set();
   #grace;
@@ -65,6 +67,36 @@ export default class Scope {
 
   child({ grace } = {}) {
     return new Scope({ parent: this, grace });
+  }
+
+  enterFork() {
+    this.#forks += 1;
+  }
+
+  leaveFork() {
+    if (this.#forks > 0) this.#forks -= 1;
+    this.#tryDetach();
+  }
+
+  get isIdle() {
+    return this.#children.size === 0 && this.#forks === 0 && this.#subScopes.size === 0;
+  }
+
+  get hasActiveWork() {
+    return !this.isIdle;
+  }
+
+  collectStarts() {
+    return this.#collectStarts();
+  }
+
+  #tryDetach() {
+    if (!this.#released || !this.#parent || !this.isIdle) return;
+    const parent = this.#parent;
+    mergeStarts(parent.#starts, this.#starts);
+    parent.#subScopes.delete(this);
+    this.#parent = null;
+    parent.#tryDetach();
   }
 
   get ownMark() {
@@ -143,6 +175,7 @@ export default class Scope {
     if (!childProcess?.pid) return !this.#cancelled;
     const onDone = () => {
       this.#children.delete(childProcess);
+      this.#tryDetach();
     };
     this.#children.add(childProcess);
     childProcess.once('exit', onDone);
@@ -161,6 +194,7 @@ export default class Scope {
         silent: false,
       }).catch(() => {}).finally(() => {
         this.#children.delete(childProcess);
+        this.#tryDetach();
       });
       return false;
     }
@@ -190,14 +224,16 @@ export default class Scope {
       }).catch(() => {});
       await Promise.all([ended, ...subStops]);
       for (const child of children) this.#children.delete(child);
+      this.#tryDetach();
     })();
     return this.#stopping;
   }
 
-  /** Detaches on normal completion and preserves `starts` for enclosing timed scopes. */
+  /** Detaches on normal completion only once idle; keeps busy fork scopes attached for enclosing timeouts. */
   release() {
     if (!this.#parent) return;
     mergeStarts(this.#parent.#starts, this.#starts);
-    this.#parent.#subScopes.delete(this);
+    this.#released = true;
+    this.#tryDetach();
   }
 }

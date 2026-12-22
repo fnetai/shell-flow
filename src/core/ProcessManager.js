@@ -56,11 +56,18 @@ export default class ProcessManager {
 
     while (this.#ending) await this.#ending;
 
+    const mergedStarts = new Set();
+    for (const s of scopes) {
+      for (const st of s.collectStarts()) mergedStarts.add(st);
+    }
+
     const scopedChildren = new Set();
     for (const scope of scopes) for (const child of scope.liveChildren()) scopedChildren.add(child);
     const children = [...this.#processes].filter((child) => child.pid);
     if (children.length === 0) {
-      if (inFlightStops.length > 0) await Promise.all(inFlightStops);
+      const busyStops = scopes.filter((s) => s.hasActiveWork).map((s) => s.stop(cancelErr));
+      const pending = [...new Set([...inFlightStops, ...busyStops])];
+      if (pending.length > 0) await Promise.all(pending);
       return;
     }
 
@@ -70,7 +77,12 @@ export default class ProcessManager {
       if (!scopedChildren.has(child)) child.removeAllListeners();
     }
 
-    this.#ending = endChildren(children, { grace: timeout, silent: false }).finally(() => {
+    this.#ending = endChildren(children, {
+      grace: timeout,
+      silent: false,
+      starts: mergedStarts,
+      ...(scopes.length === 1 ? { mark: scopes[0].ownMark } : {}),
+    }).finally(() => {
       for (const child of children) this.#processes.delete(child);
       this.#ending = null;
     });

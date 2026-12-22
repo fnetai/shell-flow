@@ -266,4 +266,83 @@ describe('Design I — Group Scope & Timeouts (G6, G8, G10)', () => {
       await pm.dispose();
     }
   }, 20_000);
+
+  test('fork: between two commands does not run second command after normal end (local and external PM)', async () => {
+    for (const useExternal of [false, true]) {
+      const afterFile = pidFile(`fork-after-${useExternal ? 'ext' : 'local'}`);
+      const pm = useExternal ? new ProcessManager() : undefined;
+      try {
+        await shellFlow({
+          ...(pm ? { processManager: pm } : {}),
+          commands: [
+            {
+              fork: [
+                {
+                  steps: [
+                    'sleep 0.5',
+                    `echo leaked > "${afterFile}"`,
+                  ],
+                },
+              ],
+            },
+            'sleep 0.1',
+          ],
+        });
+        await Bun.sleep(700);
+        expect(fs.existsSync(afterFile)).toBe(false);
+      } finally {
+        if (pm) await pm.dispose();
+      }
+    }
+  }, 15_000);
+
+  test('fork: below a timed parallel branch stays attached so enclosing timeout cancels it and sweeps starts', async () => {
+    const forkChildFile = pidFile('fork-below-timed');
+    const forkAfterFile = pidFile('fork-below-after');
+    await shellFlow({
+      onError: 'continue',
+      commands: [
+        {
+          timeout: 0.6,
+          parallel: [
+            {
+              steps: [
+                {
+                  fork: [
+                    {
+                      steps: [
+                        `sleep 25 & echo $! > "${forkChildFile}"; sleep 25`,
+                        `echo leaked > "${forkAfterFile}"`,
+                      ],
+                    },
+                  ],
+                },
+                'true',
+              ],
+            },
+            'sleep 25',
+          ],
+        },
+      ],
+    });
+    await Bun.sleep(300);
+    expect(alive(readPid(forkChildFile))).toBe(false);
+    expect(fs.existsSync(forkAfterFile)).toBe(false);
+  }, 15_000);
+
+  test('short custom gracefulTimeout is honored on SIGTERM-ignoring child (Bug C / G8)', async () => {
+    const script = path.join(dir, `short-grace-${++seq}.mjs`);
+    fs.writeFileSync(script, `
+      process.on('SIGTERM', () => {});
+      setTimeout(() => process.exit(0), 25000);
+    `);
+    const t0 = Date.now();
+    await shellFlow({
+      gracefulTimeout: 600,
+      onError: 'continue',
+      commands: [{ timeout: 0.3, steps: [`"${process.execPath}" "${script}"`] }],
+    });
+    const elapsed = Date.now() - t0;
+    expect(elapsed).toBeLessThan(3500);
+  }, 15_000);
 });

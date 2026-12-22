@@ -1,5 +1,5 @@
 // Import core modules
-import { ProcessManager, Run, Scope, childEnv, isScopeCancel } from './core/index.js';
+import { ProcessManager, Run, Scope, childEnv, isScopeCancel, makeScopeCancel } from './core/index.js';
 
 // Import utility modules
 import { processTemplates, withRetry, normalizeRetryConfig, withTimeout, parseShellTimeout } from './utils/index.js';
@@ -840,11 +840,15 @@ export default async function ({
       // Handle both string and array inputs
       const commands = typeof forkCommands === 'string' ? [forkCommands] : forkCommands;
 
-      // Don't await the promises, just start them and continue
+      // Don't await the promises, just start them and continue; keep scope attached until each fork settles.
       commands.forEach(cmd => {
+        scope.enterFork();
         this.processCommands([cmd], onError, env, wdir, undefined, captureRoot, retryConfig, loopContext, scope)
           .catch(_error => {
             // console.error(`Fork error (log): ${_error}`);
+          })
+          .finally(() => {
+            scope.leaveFork();
           });
       });
     }
@@ -916,13 +920,20 @@ export default async function ({
     }
     throw error;
   } finally {
-    processManager.unregisterScope(rootScope);
-    // Only dispose if we created the ProcessManager locally
-    // External ProcessManager lifecycle is managed by the caller
-    if (!isExternalPM) {
-      await processManager.dispose();
+    try {
+      // Cancel registered scopes as part of the end; unregister only AFTER ending completes.
+      if (!isExternalPM) {
+        await processManager.dispose();
+      } else {
+        rootScope.cancelOnly(makeScopeCancel('Shell flow completed'));
+        if (rootScope.hasActiveWork) {
+          await rootScope.stop(rootScope.reason);
+        }
+      }
+    } finally {
+      processManager.unregisterScope(rootScope);
     }
   }
 }
 
-export { ProcessManager, childEnv };
+export { ProcessManager, childEnv, parseShellTimeout };
