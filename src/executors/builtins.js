@@ -1,6 +1,16 @@
-import { ProcessManager, ShellError } from '../core/index.js';
+import { ProcessManager, Run, ShellError } from '../core/index.js';
 import { processTemplates } from '../utils/index.js';
 import executeCommand from './executeCommand.js';
+
+/** One command with a process manager of its own. */
+async function runAlone(command, env, wdir) {
+  const processManager = new ProcessManager();
+  try {
+    await executeCommand(command, env, wdir, null, new Run(processManager));
+  } finally {
+    await processManager.dispose();
+  }
+}
 
 /**
  * Executes a sleep command using the shell's sleep command
@@ -19,7 +29,7 @@ export async function executeSleep(seconds, env, wdir, context) {
     if (Number.isFinite(processedSeconds) && processedSeconds >= 0) {
       // Use the shell's sleep command
       const command = `sleep ${processedSeconds}`;
-      await executeCommand(command, env, wdir, null, new ProcessManager());
+      await runAlone(command, env, wdir);
     } else {
       throw new Error(`Invalid sleep duration: ${processedSeconds}. Must be a non-negative number.`);
     }
@@ -45,7 +55,7 @@ export async function executeEcho(message, env, wdir, context) {
     // Use the shell's echo command with basic escaping
     const safeMessage = String(processedMessage).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
     const command = `echo "${safeMessage}"`;
-    await executeCommand(command, env, wdir, null, new ProcessManager());
+    await runAlone(command, env, wdir);
   } catch (error) {
     throw new ShellError(`Echo operation failed: ${error.message}`, 'echo', 1);
   }
@@ -113,7 +123,7 @@ export async function executePause(message, env, wdir, context) {
 
     // Execute the command with a fallback to Node readline in non-interactive shells
     try {
-      await executeCommand(command, env, wdir, null, new ProcessManager());
+      await runAlone(command, env, wdir);
     } catch (_err) {
       const rlModule = await import('node:readline');
       const rl = rlModule.createInterface({ input: process.stdin, output: process.stdout });

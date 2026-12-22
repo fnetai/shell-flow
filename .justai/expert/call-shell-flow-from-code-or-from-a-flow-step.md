@@ -131,7 +131,7 @@ A block with `captureName: build` puts the output of its steps in `result.build`
 ## ProcessManager
 
 ```js
-import fnetShellFlow, { ProcessManager } from '@fnet/shell-flow';
+import fnetShellFlow, { ProcessManager, childEnv } from '@fnet/shell-flow';
 
 const processManager = new ProcessManager();
 await fnetShellFlow({ commands: ['bun run build'], processManager });
@@ -139,7 +139,11 @@ await fnetShellFlow({ commands: ['bun run test'], processManager });
 ```
 
 A `ProcessManager` tracks the processes that are started and ends them, with their children,
-on Ctrl+C or a termination signal. Each call creates its own unless you pass one. Pass one
+on Ctrl+C or a termination signal (`what-happens-to-the-programs-of-a-run-when-it-ends.md`).
+All managers of a program end together. A process you start yourself can be given to it: start it
+with the environment of `childEnv()` and call `processManager.track(child)`.
+
+Each call creates its own unless you pass one. Pass one
 shared instance when several calls belong to one program; `frun` does this.
 
 It also watches for an error that nothing caught (an exception, a rejected promise) in the

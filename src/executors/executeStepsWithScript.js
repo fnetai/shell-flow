@@ -1,8 +1,9 @@
 import { spawn } from 'node:child_process';
+import { unlinkSync } from 'node:fs';
 import { writeFile, unlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { ShellError } from '../core/index.js';
+import { ShellError, atEnd, childEnv } from '../core/index.js';
 
 /**
  * Executes a sequence of shell commands using a temporary script file.
@@ -13,10 +14,10 @@ import { ShellError } from '../core/index.js';
  * @param {string} wdir - Working directory for the commands.
  * @param {string} [captureName] - Name to capture command output.
  * @param {Object} captureRoot - Root object to store captured output.
- * @param {import('../core/ProcessManager.js').default} processManager - Shared process manager instance.
+ * @param {import('../core/run-end.js').Run} run - The run it belongs to.
  * @returns {Promise<void>} Resolves when all commands complete.
  */
-export default async function executeStepsWithScript(steps, env, wdir, captureName, captureRoot, processManager) {
+export default async function executeStepsWithScript(steps, env, wdir, captureName, captureRoot, run) {
   const { nanoid } = await import('nanoid');
   const cwd = wdir ? path.resolve(wdir) : process.cwd();
   const tmpFileName = path.join(tmpdir(), `${nanoid()}`);
@@ -71,21 +72,25 @@ export default async function executeStepsWithScript(steps, env, wdir, captureNa
     scriptContent = scriptContent.trimEnd().replace(/&&$/, '');
   }
 
+  let forget = () => {};
   try {
     // Write the script to a temporary file
     await writeFile(scriptPath, scriptContent, { mode: 0o755, encoding: 'utf8' });
+    // Told to end while the script runs, the program does not come back here.
+    forget = atEnd(() => { try { unlinkSync(scriptPath); } catch { /* it is gone */ } });
 
     // Execute the script
+    await run.mayGoOn();
     await new Promise((resolve, reject) => {
       const pcs = spawn(interpreter, [scriptPath], {
         shell: true,
         stdio: captureName ? 'pipe' : 'inherit',
-        env: env ? { ...process.env, ...env } : process.env,
+        env: childEnv(env),
         cwd,
         detached: false,
       });
 
-      processManager.track(pcs);
+      run.track(pcs);
 
       let capture;
 
@@ -101,7 +106,13 @@ export default async function executeStepsWithScript(steps, env, wdir, captureNa
         });
       }
 
-      pcs.on('close', (code) => {
+      pcs.on('close', async (code, signal) => {
+        try {
+          await run.mayGoOn({ code, signal });
+        } catch (error) {
+          reject(error);
+          return;
+        }
         if (captureName) {
           capture.code = code;
           captureRoot[captureName] = capture;
@@ -119,6 +130,7 @@ export default async function executeStepsWithScript(steps, env, wdir, captureNa
       });
     });
   } finally {
+    forget();
     // Clean up the temporary file
     await unlink(scriptPath).catch((_err) =>
     // console.error(`Failed to delete temp script: ${scriptPath}`, _err)
