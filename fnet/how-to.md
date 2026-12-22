@@ -93,7 +93,7 @@ yarn add @fnet/shell-flow
     maxDelay?: number;
     codes?: number[];
   };
-  gracefulTimeout?: number;              // Graceful termination window in ms (default: 1500)
+  gracefulTimeout?: number;              // Graceful termination window in ms (default: 5000)
   processManager?: ProcessManager;       // External ProcessManager for shared lifecycle
 }
 ```
@@ -1381,12 +1381,13 @@ shell-flow tracks every child process it spawns and cleans them up automatically
 
 ### Automatic Lifecycle
 
-Every `executeCommand` call registers its child process with a `ProcessManager`. When the workflow completes (success or error) or receives `SIGINT`/`SIGTERM`, all tracked processes are terminated:
+Every command registers its process with a `ProcessManager`. When the workflow completes, fails, or receives `SIGINT`/`SIGTERM`, the processes and everything below them are ended:
 
-1. Send `SIGTERM` to all alive processes (graceful shutdown request)
-2. Poll every 250ms, waiting up to `gracefulTimeout` ms for processes to exit
-3. Any survivors are force-killed with `SIGKILL`
-4. Uses `tree-kill` to terminate entire process trees (not just the direct child)
+1. They get `SIGTERM`. After Ctrl+C in a terminal they have heard `SIGINT` already and are left alone at first.
+2. What a shell leaves behind when it ends gets `SIGTERM` as well; after half of the time, everybody who was not told.
+3. After `gracefulTimeout` (5000 ms) what is left is killed with `SIGKILL`. A second Ctrl+C does it at once.
+
+No further command starts, and the program ends by the signal it got (130, 143), when the last process is gone. Processes are known by their number and start time, so a number that was used again is never killed.
 
 This means you can safely `fork` servers, CLI tools, or any long-running process — pressing CTRL+C will terminate them all, including child processes they spawned.
 
@@ -1396,19 +1397,14 @@ Controls how long to wait for graceful shutdown before escalating to `SIGKILL`.
 
 ```javascript
 await shellFlow({
-  gracefulTimeout: 5000,  // Wait up to 5s for SIGTERM to work (default: 1500ms)
+  gracefulTimeout: 10000,  // Wait up to 10s before killing (default: 5000ms)
   fork: [
     'node slow-shutdown-server.js'  // Needs time to close connections
   ]
 });
 ```
 
-**Defaults:**
-
-- Process cleanup during normal flow: `1500ms`
-- Signal-triggered cleanup: `gracefulTimeout` (configurable)
-- Workflow exit (`dispose`): `500ms`
-- Exit command cleanup: `2000ms` (hardcoded for safety)
+It holds for every way a workflow ends: a signal, an error, `exit`, and its normal end.
 
 ### Signal Handling
 

@@ -53,7 +53,8 @@ Flownet CLI 1.26.1, in a project made with `fnode create`.
 
 | Document | Answers |
 | --- | --- |
-| `run-steps-in-parallel-or-in-the-background.md` | `parallel:`, `fork:`, Ctrl+C |
+| `run-steps-in-parallel-or-in-the-background.md` | `parallel:`, `fork:` |
+| `what-happens-to-the-programs-of-a-run-when-it-ends.md` | Ctrl+C and SIGTERM step by step, a second Ctrl+C, exit codes 130 and 143, `gracefulTimeout`, what happens to forks when the run is over |
 | `set-working-directory-and-environment-for-steps.md` | `wdir:`, `env:`, why `cd` does not carry over |
 | `use-the-output-of-one-step-in-a-later-step.md` | `capture::`, `pipe::`, `{{$.name}}`, the list shape |
 | `run-a-step-only-when-a-condition-holds.md` | `when:` |

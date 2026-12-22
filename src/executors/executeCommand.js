@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import path from 'node:path';
-import { ShellError } from '../core/index.js';
+import { ShellError, childEnv } from '../core/index.js';
 
 /**
  * Executes a single shell command and streams output to active stdout and stderr.
@@ -8,19 +8,22 @@ import { ShellError } from '../core/index.js';
  * @param {string} command - The shell command to execute.
  * @param {Object} env - Environment variables for the command.
  * @param {string} wdir - Working directory for the command.
+ * @param {Object} [captureParent] - Where to keep the output instead of showing it.
+ * @param {import('../core/run-end.js').Run} run - The run it belongs to.
  * @returns {Promise<void>} Resolves when the command completes.
  */
-export default function executeCommand(command, env, wdir, captureParent, processManager) {
+export default async function executeCommand(command, env, wdir, captureParent, run) {
+  await run.mayGoOn();
   return new Promise((resolve, reject) => {
     const pcs = spawn(command, {
       shell: true,
       stdio: captureParent ? 'pipe' : 'inherit',
-      env: env ? { ...process.env, ...env } : process.env,
+      env: childEnv(env),
       cwd: wdir ? path.resolve(wdir) : process.cwd(),
       detached: false
     });
 
-    processManager.track(pcs);
+    run.track(pcs);
     let capture;
 
     if (captureParent) {
@@ -35,7 +38,13 @@ export default function executeCommand(command, env, wdir, captureParent, proces
       });
     }
 
-    pcs.on('close', (code) => {
+    pcs.on('close', async (code, signal) => {
+      try {
+        await run.mayGoOn({ code, signal });
+      } catch (error) {
+        reject(error);
+        return;
+      }
       if (capture) {
         capture.code = code;
         captureParent.items.push(capture);

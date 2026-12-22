@@ -1,5 +1,5 @@
 // Import core modules
-import { ProcessManager } from './core/index.js';
+import { ProcessManager, Run, childEnv } from './core/index.js';
 
 // Import utility modules
 import { processTemplates, withRetry, normalizeRetryConfig, withTimeout } from './utils/index.js';
@@ -386,9 +386,9 @@ export default async function ({
   const processPromises = [];
   const globalRetryConfig = normalizeRetryConfig(retry);
 
-  // Create a CommandRunner that holds processManager and provides methods
+  // Create a CommandRunner that provides methods
+  const run = new Run(processManager);
   const runner = {
-    processManager,
     async processCommands(commands, onError, env, wdir, captureName, captureRoot, retryConfig = globalRetryConfig, loopContext = {}) {
       const capture = captureName ? { items: [] } : undefined;
 
@@ -398,6 +398,7 @@ export default async function ({
         : fullContext;
 
       for (let cmd of commands) {
+        await run.mayGoOn();
         try {
           // Store original command before template processing (needed for json::stringify)
           const originalCmd = cmd;
@@ -478,11 +479,11 @@ export default async function ({
 
             if (cmdRetryConfig) {
               await withRetry(
-                () => executeCommand(actualCommand, env, wdir, captureTarget, processManager),
+                () => executeCommand(actualCommand, env, wdir, captureTarget, run),
                 cmdRetryConfig
               );
             } else {
-              await executeCommand(actualCommand, env, wdir, captureTarget, processManager);
+              await executeCommand(actualCommand, env, wdir, captureTarget, run);
             }
 
             // If expression capture was used, store it in captureRoot AND $ context
@@ -585,7 +586,7 @@ export default async function ({
                     if (typeof processedStep === 'string') {
                       // Shell command: capture stdout, use as next pipeValue
                       const pipeCapture = { items: [] };
-                      await executeCommand(processedStep, env, wdir, pipeCapture, processManager);
+                      await executeCommand(processedStep, env, wdir, pipeCapture, run);
                       if (pipeCapture.items.length > 0) {
                         pipeValue = pipeCapture.items[pipeCapture.items.length - 1].stdout;
                         if (typeof pipeValue === 'string') {
@@ -621,11 +622,11 @@ export default async function ({
 
                 if (cmdRetryConfig) {
                   await withRetry(
-                    () => executeCommand(nestedCommand, env, wdir, captureTarget, processManager),
+                    () => executeCommand(nestedCommand, env, wdir, captureTarget, run),
                     cmdRetryConfig
                   );
                 } else {
-                  await executeCommand(nestedCommand, env, wdir, captureTarget, processManager);
+                  await executeCommand(nestedCommand, env, wdir, captureTarget, run);
                 }
 
                 if (expressionCaptureName && captureTarget) {
@@ -664,8 +665,9 @@ export default async function ({
                 // Set the exit code first
                 process.exitCode = exitCode;
 
-                // Terminate all processes with a longer timeout to ensure completion
-                await processManager.terminateAll(2000);
+                await run.terminateAll();
+                // Told to end meanwhile: the program ends by that
+                await run.mayGoOn();
 
                 // Add a small delay to ensure all console output is flushed
                 await new Promise(resolve => setTimeout(resolve, 200));
@@ -695,7 +697,7 @@ export default async function ({
             } else if (cmd.steps) {
               const executeSteps = async () => {
                 if (cmd.useScript) {
-                  await executeStepsWithScript(cmd.steps, cmd.env || env, cmd.wdir || wdir, cmd.captureName, captureRoot, processManager);
+                  await executeStepsWithScript(cmd.steps, cmd.env || env, cmd.wdir || wdir, cmd.captureName, captureRoot, run);
                 } else {
                   await this.processCommands(cmd.steps, cmd.onError || onError, cmd.env || env, cmd.wdir || wdir, cmd.captureName, captureRoot, cmdRetryConfig, loopContext);
                 }
@@ -741,6 +743,9 @@ export default async function ({
             }
           }
         } catch (error) {
+          // Told to end: no policy goes on after that
+          if (run.isOver) throw error;
+
           // Collect error information
           const lastError = { message: error.message, command: error.command, code: error.code, onError };
           captureRoot.error = lastError;
@@ -817,6 +822,8 @@ export default async function ({
     }
 
     await Promise.all(processPromises);
+    // Told to end in its last step, it is not a success
+    await run.mayGoOn();
 
     // Return capture data + runtime context ($) + exit code
     const result = {
@@ -838,7 +845,7 @@ export default async function ({
     // Make sure to terminate all processes even if an error occurs
     // console.error(`Error in shell-flow execution: ${error.message}`);
     if (!isExternalPM) {
-      await processManager.terminateAll(1000);
+      await processManager.terminateAll();
     }
     throw error;
   } finally {
@@ -850,4 +857,4 @@ export default async function ({
   }
 }
 
-export { ProcessManager };
+export { ProcessManager, childEnv };
