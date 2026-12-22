@@ -9,7 +9,7 @@ import { ShellError, childEnv } from '../core/index.js';
  * @param {Object} env - Environment variables for the command.
  * @param {string} wdir - Working directory for the command.
  * @param {Object} [captureParent] - Where to keep the output instead of showing it.
- * @param {import('../core/run-end.js').Run} run - The run it belongs to.
+ * @param {import('../core/Run.js').Run} run - The run it belongs to.
  * @returns {Promise<void>} Resolves when the command completes.
  */
 export default async function executeCommand(command, env, wdir, captureParent, run) {

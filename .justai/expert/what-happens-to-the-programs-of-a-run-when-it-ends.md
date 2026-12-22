@@ -53,7 +53,7 @@ They end with it, and so does everything they started. The run waits for them.
 
 | When | After SIGTERM | After Ctrl+C in a terminal |
 | --- | --- | --- |
-| at once | your commands get SIGTERM | nobody is told: the terminal has told them all. On Linux, who ignores it (what a script puts into the background) gets SIGTERM |
+| at once | your commands get SIGTERM | nobody is told: the terminal has told them all. Who ignores it (what a script puts into the background) gets SIGTERM |
 | when a shell ends | the program below it gets SIGTERM | |
 | after half of the time, 2.5 seconds | everybody below who is still there and was not told gets SIGTERM | the same |
 | after five seconds | what is left is killed (SIGKILL) | the same |
@@ -64,13 +64,14 @@ everybody has heard it.
 - **No further step starts,** also not with `onError: continue`.
 - **A second Ctrl+C kills at once.** It counts when at least half a second lies between the two.
 - **Only what the run started is touched.** A program that a script or your shell runs beside it is
-  not, even when it is in the same group. Everything a run starts carries a mark in its
-  environment (`FNET_RUNS`), and that decides.
+  not, even when it is in the same group. How that is known: `how-does-flownet-know-which-processes-are-its-own.md` of
+  `@fnet/end-tree`, the node that does the ending.
 - **What a program runs to clean up is left alone.** A command it starts after it was told to end
   (`docker rm`, a last backup) is not told; it has until the five seconds are over.
 - **A run inside a run** (`frun` that runs `fnet cli`, a flow that runs a flow) ends its own programs.
   Those above it leave them to it, so nobody takes one Ctrl+C for two.
 - **The exit code is that of the signal:** 130 after Ctrl+C, 143 after SIGTERM.
+- **`process.exit` in the middle of a run** kills what the run started at once (since 0.6.0; before, it stayed).
 
 ## In a program of yours that listens to the signal itself
 
@@ -98,13 +99,10 @@ longest time of them.
 
 ## Limits
 
-- **A program that leaves on purpose** (`setsid`, a daemon) and whose parent has ended cannot be
-  found again. On macOS the same holds for the system's own programs (`/bin/sleep`), which do not
-  show their mark, when their shell ended before the run could look.
+- **A program that leaves on purpose** (`setsid`, a daemon) and whose parent has ended lives on.
 - **`kill -INT` to the run alone** is taken for a Ctrl+C: the programs have not heard it, and are told
   after half of the time.
 - **Windows** has no such signals: programs are ended at once, with everything below them.
-- **Without `/proc` and without `ps`** only the commands themselves are followed.
 
 ## Up to 0.4.3
 
