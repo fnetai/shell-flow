@@ -380,7 +380,9 @@ export default async function ({
 
   // Use external ProcessManager if provided, otherwise create a local one
   const isExternalPM = !!externalProcessManager;
-  const pmOptions = gracefulTimeout ? { gracefulTimeout } : undefined;
+  // A number of milliseconds, also written as text. Anything else says nothing, and the five seconds count.
+  const grace = typeof gracefulTimeout === 'boolean' ? NaN : Number(gracefulTimeout);
+  const pmOptions = grace > 0 && Number.isFinite(grace) ? { gracefulTimeout: grace } : undefined;
   const processManager = externalProcessManager || new ProcessManager(pmOptions);
   const capture = {};
   const processPromises = [];

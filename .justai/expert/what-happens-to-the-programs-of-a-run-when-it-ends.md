@@ -93,7 +93,8 @@ later, it ends as well.
 await fnetShellFlow({ commands, gracefulTimeout: 10000 });
 ```
 
-`gracefulTimeout` is in milliseconds and counts from the signal, for all of it. In a flow it is an
+`gracefulTimeout` is a number of milliseconds and counts from the signal, for all of it. Anything that is not
+a number above zero (`0`, `"300ms"`) says nothing, and the five seconds count. In a flow it is an
 option of the `shell:` step. `frun` uses five seconds. Runs that end together at a signal share the
 longest time of them.
 
