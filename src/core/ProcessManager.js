@@ -1,9 +1,8 @@
-import { GRACE } from './end-trees.js';
-import { endChildren, follow, guard, guardNoMore } from './run-end.js';
+import { GRACE, endChildren, follow, guard, guardNoMore } from '@fnet/end-tree';
 
 /**
  * The processes of one run, or of several that share it. It ends them, with everything below them, when it is
- * disposed of. When the program is told to end (Ctrl+C, SIGTERM), all managers end together: run-end.js.
+ * disposed of. When the program is told to end (Ctrl+C, SIGTERM), all managers end together: `@fnet/end-tree`.
  *
  * - `gracefulTimeout`: how long the processes have to end, in milliseconds, before they are killed.
  * - `leaves`: the program always ends with its runs at a signal, also when other code listens to that signal.
@@ -22,7 +21,7 @@ export default class ProcessManager {
   track(childProcess, options) {
     this.#processes.add(childProcess);
     childProcess.once('exit', () => this.#processes.delete(childProcess));
-    follow(childProcess, this.#gracefulTimeout, options);
+    follow(childProcess, { ...options, grace: this.#gracefulTimeout });
   }
 
   /** Ends the processes and stops watching for errors nobody caught. */
@@ -36,7 +35,7 @@ export default class ProcessManager {
     while (this.#ending) await this.#ending;
     const children = [...this.#processes].filter((child) => child.pid);
     if (children.length === 0) return;
-    this.#ending = endChildren(children, timeout).finally(() => {
+    this.#ending = endChildren(children, { grace: timeout }).finally(() => {
       for (const child of children) this.#processes.delete(child);
       this.#ending = null;
     });

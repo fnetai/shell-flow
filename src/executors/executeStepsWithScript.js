@@ -14,7 +14,7 @@ import { ShellError, atEnd, childEnv } from '../core/index.js';
  * @param {string} wdir - Working directory for the commands.
  * @param {string} [captureName] - Name to capture command output.
  * @param {Object} captureRoot - Root object to store captured output.
- * @param {import('../core/run-end.js').Run} run - The run it belongs to.
+ * @param {import('../core/Run.js').Run} run - The run it belongs to.
  * @returns {Promise<void>} Resolves when all commands complete.
  */
 export default async function executeStepsWithScript(steps, env, wdir, captureName, captureRoot, run) {
