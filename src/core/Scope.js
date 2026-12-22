@@ -28,6 +28,7 @@ export const isScopeCancel = (error) => Boolean(error && error.isScopeCancel ===
  */
 export default class Scope {
   #parent;
+  #isRoot;
   #children = new Set();
   #subScopes = new Set();
   #forks = 0;
@@ -49,6 +50,7 @@ export default class Scope {
    */
   constructor({ parent = null, processManager, grace } = {}) {
     this.#parent = parent;
+    this.#isRoot = parent === null;
     this.#pm = processManager ?? (parent ? parent.#pm : undefined);
     this.#grace = Number.isFinite(Number(grace)) && Number(grace) > 0
       ? Number(grace)
@@ -91,7 +93,12 @@ export default class Scope {
   }
 
   #tryDetach() {
-    if (!this.#released || !this.#parent || !this.isIdle) return;
+    if (!this.#released || !this.isIdle) return;
+    if (this.#isRoot) {
+      this.#pm?.unregisterScope?.(this);
+      return;
+    }
+    if (!this.#parent) return;
     const parent = this.#parent;
     mergeStarts(parent.#starts, this.#starts);
     parent.#subScopes.delete(this);
@@ -229,10 +236,9 @@ export default class Scope {
     return this.#stopping;
   }
 
-  /** Detaches on normal completion only once idle; keeps busy fork scopes attached for enclosing timeouts. */
+  /** Detaches from its owner (parent scope, or manager for root) only once idle. */
   release() {
-    if (!this.#parent) return;
-    mergeStarts(this.#parent.#starts, this.#starts);
+    if (this.#parent) mergeStarts(this.#parent.#starts, this.#starts);
     this.#released = true;
     this.#tryDetach();
   }

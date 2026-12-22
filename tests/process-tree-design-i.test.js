@@ -267,33 +267,46 @@ describe('Design I — Group Scope & Timeouts (G6, G8, G10)', () => {
     }
   }, 20_000);
 
-  test('fork: between two commands does not run second command after normal end (local and external PM)', async () => {
-    for (const useExternal of [false, true]) {
-      const afterFile = pidFile(`fork-after-${useExternal ? 'ext' : 'local'}`);
-      const pm = useExternal ? new ProcessManager() : undefined;
-      try {
-        await shellFlow({
-          ...(pm ? { processManager: pm } : {}),
-          commands: [
-            {
-              fork: [
-                {
-                  steps: [
-                    'sleep 0.5',
-                    `echo leaked > "${afterFile}"`,
-                  ],
-                },
-              ],
-            },
-            'sleep 0.1',
-          ],
-        });
-        await Bun.sleep(700);
-        expect(fs.existsSync(afterFile)).toBe(false);
-      } finally {
-        if (pm) await pm.dispose();
-      }
+  test('fork: between two commands: local PM ends it on return; external PM (frun) keeps it until idle or dispose (#1159)', async () => {
+    const localAfter = pidFile('fork-after-local');
+    await shellFlow({
+      commands: [
+        { fork: [{ steps: ['sleep 0.5', `echo leaked > "${localAfter}"`] }] },
+        'sleep 0.1',
+      ],
+    });
+    await Bun.sleep(700);
+    expect(fs.existsSync(localAfter)).toBe(false);
+
+    // External PM (like frun): fork survives normal return until idle; dispose() cancels between commands.
+    const extAllowed = pidFile('fork-ext-allowed');
+    const pm1 = new ProcessManager();
+    try {
+      await shellFlow({
+        processManager: pm1,
+        commands: [
+          { fork: [{ steps: ['sleep 0.4', `echo ok > "${extAllowed}"`] }] },
+          'true',
+        ],
+      });
+      await Bun.sleep(700);
+      expect(fs.existsSync(extAllowed)).toBe(true);
+    } finally {
+      await pm1.dispose();
     }
+
+    const extCancelled = pidFile('fork-ext-cancelled');
+    const pm2 = new ProcessManager();
+    await shellFlow({
+      processManager: pm2,
+      commands: [
+        { fork: [{ steps: ['sleep 0.6', `echo leaked > "${extCancelled}"`] }] },
+        'true',
+      ],
+    });
+    await pm2.dispose();
+    await Bun.sleep(800);
+    expect(fs.existsSync(extCancelled)).toBe(false);
   }, 15_000);
 
   test('fork: below a timed parallel branch stays attached so enclosing timeout cancels it and sweeps starts', async () => {

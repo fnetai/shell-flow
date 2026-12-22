@@ -1,5 +1,5 @@
 // Import core modules
-import { ProcessManager, Run, Scope, childEnv, isScopeCancel, makeScopeCancel } from './core/index.js';
+import { ProcessManager, Run, Scope, childEnv, isScopeCancel } from './core/index.js';
 
 // Import utility modules
 import { processTemplates, withRetry, normalizeRetryConfig, withTimeout, parseShellTimeout } from './utils/index.js';
@@ -920,18 +920,18 @@ export default async function ({
     }
     throw error;
   } finally {
-    try {
-      // Cancel registered scopes as part of the end; unregister only AFTER ending completes.
-      if (!isExternalPM) {
+    // One release mechanism for both local and external ProcessManagers (#1159):
+    // - Local PM: dispose() cancels + ends registered scopes, then releases rootScope.
+    // - External PM (e.g. frun): do NOT stop rootScope; it stays registered until idle and
+    //   unregisters itself then (so caller dispose() or a signal still cancels its fork loops).
+    if (!isExternalPM) {
+      try {
         await processManager.dispose();
-      } else {
-        rootScope.cancelOnly(makeScopeCancel('Shell flow completed'));
-        if (rootScope.hasActiveWork) {
-          await rootScope.stop(rootScope.reason);
-        }
+      } finally {
+        rootScope.release();
       }
-    } finally {
-      processManager.unregisterScope(rootScope);
+    } else {
+      rootScope.release();
     }
   }
 }
