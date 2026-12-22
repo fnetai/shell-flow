@@ -309,6 +309,51 @@ describe('Design I — Group Scope & Timeouts (G6, G8, G10)', () => {
     expect(fs.existsSync(extCancelled)).toBe(false);
   }, 15_000);
 
+  test('dispose() while fork: waits in retry delay cancels without running second attempt (#1162)', async () => {
+    const attemptFile = pidFile('fork-retry-attempt');
+    const pm = new ProcessManager();
+    await shellFlow({
+      processManager: pm,
+      commands: [
+        {
+          fork: [
+            {
+              retry: { attempts: 2, delay: 1200, codes: [1] },
+              steps: [`echo a >> "${attemptFile}"; exit 1`],
+            },
+          ],
+        },
+        'sleep 0.25',
+      ],
+    });
+    await pm.dispose();
+    await Bun.sleep(1500);
+    const lines = fs.readFileSync(attemptFile, 'utf8').trim().split('\n');
+    expect(lines.length).toBe(1);
+  }, 15_000);
+
+  test('server & with live fork in step 1 survives for step 2 (#1162)', async () => {
+    const srvFile = pidFile('srv-lives');
+    const pm = new ProcessManager();
+    try {
+      await shellFlow({
+        processManager: pm,
+        commands: [
+          `sleep 25 & echo $! > "${srvFile}"`,
+          { fork: ['sleep 25'] },
+          'sleep 0.1',
+        ],
+      });
+      const srvPid = readPid(srvFile);
+      expect(srvPid).toBeGreaterThan(1);
+      expect(alive(srvPid)).toBe(true);
+    } finally {
+      await pm.dispose();
+      const srvPid = readPid(srvFile);
+      if (srvPid > 1 && alive(srvPid)) try { process.kill(srvPid, 'SIGKILL'); } catch {}
+    }
+  }, 15_000);
+
   test('fork: below a timed parallel branch stays attached so enclosing timeout cancels it and sweeps starts', async () => {
     const forkChildFile = pidFile('fork-below-timed');
     const forkAfterFile = pidFile('fork-below-after');
