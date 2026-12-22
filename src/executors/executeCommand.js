@@ -13,7 +13,7 @@ import { ShellError, childEnv } from '../core/index.js';
  * @returns {Promise<void>} Resolves when the command completes.
  */
 export default async function executeCommand(command, env, wdir, captureParent, run) {
-  await run.mayGoOn();
+  if (run.isHeld) await run.mayGoOn();
   return new Promise((resolve, reject) => {
     const pcs = spawn(command, {
       shell: true,

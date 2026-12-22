@@ -81,11 +81,17 @@ whose `code` is 130 or 143; new runs may start afterwards. With
 
 ## When the run is over by itself
 
-`exit:`, an error, and the normal end of a call stop what `fork:` started, in the
-way of the SIGTERM column. `frun` is different at its normal end: it waits for its forks
-(`run-steps-in-parallel-or-in-the-background.md`). A program that a command itself put into the background and left behind
-(`server &` in a command that has ended) goes on. Only when the run is told to end by a signal
-later, it ends as well.
+The program that runs the commands (`frun`, a flow, a program of yours) is the root of all that they started. When
+it ends, however it ends (nothing left to do, `exit:`, an error, Ctrl+C), all of it ends with it, in the way of the
+SIGTERM column.
+
+- **`fork:`** `frun` waits for its forks at its normal end (`run-steps-in-parallel-or-in-the-background.md`).
+  `exit:`, an error, and the end of a call from code end them.
+- **`server &` in a command** lives on for the commands after it, and ends with the program (since 0.7.0;
+  before, it was left running).
+- **A service that detaches itself,** with a session of its own, lives on. That is the way to leave something behind.
+- **A captured command** waits until everybody has closed its output, also its background jobs, as `$(...)` of a
+  shell does.
 
 ## Give programs more or less time
 
