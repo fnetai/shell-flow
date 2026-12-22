@@ -1,26 +1,36 @@
 import { createInterface } from 'node:readline';
-import { ShellError } from '../core/index.js';
+import { ShellError, isScopeCancel } from '../core/index.js';
 import { processTemplates } from '../utils/index.js';
 
-/**
- * Creates a readline interface for user input
- * @returns {import('node:readline').Interface}
- */
 function createRL() {
   return createInterface({ input: process.stdin, output: process.stdout });
 }
 
+function askQuestion(rl, prompt, transform, scope) {
+  if (scope?.signal?.aborted) {
+    rl.close();
+    return Promise.reject(scope.reason);
+  }
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      rl.close();
+      reject(scope.reason);
+    };
+    scope?.signal?.addEventListener('abort', onAbort, { once: true });
+    rl.question(prompt, (ans) => {
+      scope?.signal?.removeEventListener('abort', onAbort);
+      rl.close();
+      resolve(transform(ans));
+    });
+  });
+}
+
 /**
  * Asks a yes/no confirmation question and stores result in runtime context ($)
- *
- * @param {string|Object} input - Question string or { message, default }
- * @param {string} contextName - Name to store result in runtime context ($)
- * @param {Object} context - Full context object (includes $ namespace)
- * @param {Object} runtimeContext - Runtime context object ($)
- * @returns {Promise<void>}
  */
-export async function executePromptConfirm(input, contextName, context, runtimeContext) {
+export async function executePromptConfirm(input, contextName, context, runtimeContext, scope = null) {
   try {
+    scope?.throwIfCancelled();
     const processedInput = processTemplates(input, context);
 
     let message;
@@ -42,12 +52,7 @@ export async function executePromptConfirm(input, contextName, context, runtimeC
     const prompt = `${message}${defaultHint} `;
 
     const rl = createRL();
-    const answer = await new Promise(resolve => {
-      rl.question(prompt, (ans) => {
-        rl.close();
-        resolve(ans.trim().toLowerCase());
-      });
-    });
+    const answer = await askQuestion(rl, prompt, (ans) => ans.trim().toLowerCase(), scope);
 
     let result;
     if (answer === '') {
@@ -62,6 +67,7 @@ export async function executePromptConfirm(input, contextName, context, runtimeC
       throw new ShellError('Aborted by user', 'prompt::confirm', 1);
     }
   } catch (error) {
+    if (scope?.isCancelled || isScopeCancel(error)) throw scope?.reason ?? error;
     if (error instanceof ShellError) throw error;
     throw new ShellError(`prompt::confirm failed: ${error.message}`, 'prompt::confirm', 1);
   }
@@ -69,15 +75,10 @@ export async function executePromptConfirm(input, contextName, context, runtimeC
 
 /**
  * Asks for text input and stores result in runtime context ($)
- *
- * @param {string|Object} input - Question string or { message, default }
- * @param {string} contextName - Name to store result in runtime context ($)
- * @param {Object} context - Full context object (includes $ namespace)
- * @param {Object} runtimeContext - Runtime context object ($)
- * @returns {Promise<void>}
  */
-export async function executePromptText(input, contextName, context, runtimeContext) {
+export async function executePromptText(input, contextName, context, runtimeContext, scope = null) {
   try {
+    scope?.throwIfCancelled();
     const processedInput = processTemplates(input, context);
 
     let message;
@@ -96,16 +97,12 @@ export async function executePromptText(input, contextName, context, runtimeCont
     const prompt = `${message}${defaultHint} `;
 
     const rl = createRL();
-    const answer = await new Promise(resolve => {
-      rl.question(prompt, (ans) => {
-        rl.close();
-        resolve(ans);
-      });
-    });
+    const answer = await askQuestion(rl, prompt, (ans) => ans, scope);
 
     const result = answer === '' && defaultValue !== null ? defaultValue : answer;
     runtimeContext[contextName] = result;
   } catch (error) {
+    if (scope?.isCancelled || isScopeCancel(error)) throw scope?.reason ?? error;
     throw new ShellError(`prompt::text failed: ${error.message}`, 'prompt::text', 1);
   }
 }

@@ -1,0 +1,269 @@
+// Design I proof tests for @fnet/shell-flow (fnetai/cli#531).
+// Written alongside the implementation; run ONCE after maintainer review.
+import { describe, test, expect, afterAll, afterEach } from 'bun:test';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import http from 'node:http';
+import shellFlow, { ProcessManager } from '../src/index.js';
+
+const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sf-design-i-')));
+const spawnedPids = new Set();
+const alive = (pid) => {
+  try { process.kill(pid, 0); return true; } catch { return false; }
+};
+
+afterEach(() => {
+  process.exitCode = undefined;
+});
+
+afterAll(() => {
+  for (const pid of spawnedPids) if (alive(pid)) try { process.kill(pid, 'SIGKILL'); } catch {}
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+let seq = 0;
+const pidFile = (name) => path.join(dir, `${name}-${++seq}.pid`);
+const readPid = (file) => {
+  if (!fs.existsSync(file)) return 0;
+  const pid = Number(fs.readFileSync(file, 'utf8').trim());
+  if (pid > 1) spawnedPids.add(pid);
+  return pid;
+};
+
+describe('Design I — Group Scope & Timeouts (G6, G8, G10)', () => {
+  test('timeout stops mid-command child, sweeps orphan left by exited command, and skips next command', async () => {
+    const orphanFile = pidFile('orphan');
+    const nextFile = pidFile('next');
+    const pm = new ProcessManager();
+    try {
+      await shellFlow({
+        processManager: pm,
+        onError: 'continue',
+        commands: [
+          {
+            timeout: 0.5,
+            steps: [
+              `sleep 25 & echo $! > "${orphanFile}"`,
+              'sleep 25',
+              `echo reached > "${nextFile}"`,
+            ],
+          },
+        ],
+      });
+      const pid = readPid(orphanFile);
+      expect(pid).toBeGreaterThan(1);
+      expect(alive(pid)).toBe(false);
+      expect(fs.existsSync(nextFile)).toBe(false);
+      expect(process.exitCode || 0).toBe(0);
+    } finally {
+      await pm.dispose();
+    }
+  }, 15_000);
+
+  test.skipIf(process.platform !== 'darwin')('macOS: timeout between commands sweeps SIP-hidden /bin/sleep orphan via starts', async () => {
+    const sleepPidFile = pidFile('sip-sleep');
+    const pm = new ProcessManager();
+    try {
+      await shellFlow({
+        processManager: pm,
+        onError: 'continue',
+        commands: [
+          {
+            timeout: 0.6,
+            steps: [
+              `/bin/sleep 25 & echo $! > "${sleepPidFile}"`,
+              'sleep 25',
+            ],
+          },
+        ],
+      });
+      const pid = readPid(sleepPidFile);
+      expect(pid).toBeGreaterThan(1);
+      expect(alive(pid)).toBe(false);
+    } finally {
+      await pm.dispose();
+    }
+  }, 15_000);
+
+  test('timeout during retry sleep aborts immediately without running another attempt', async () => {
+    const countFile = pidFile('retry-count');
+    const t0 = Date.now();
+    await shellFlow({
+      onError: 'continue',
+      commands: [
+        {
+          timeout: 0.5,
+          retry: { attempts: 5, delay: 10_000, codes: [1, 124] },
+          steps: [`echo x >> "${countFile}"; exit 1`],
+        },
+      ],
+    });
+    const elapsed = Date.now() - t0;
+    const tries = fs.readFileSync(countFile, 'utf8').trim().split('\n').length;
+    expect(tries).toBe(1);
+    expect(elapsed).toBeLessThan(3000);
+    expect(process.exitCode || 0).toBe(0);
+  }, 15_000);
+
+  test('timeout inside runAlone (sleep:) stops sleep and returns 124 on stop', async () => {
+    const t0 = Date.now();
+    const res = await shellFlow({
+      onError: 'stop',
+      commands: [
+        { timeout: 0.4, steps: [{ sleep: 25 }] },
+      ],
+    });
+    expect(res.exitCode).toBe(124);
+    expect(Date.now() - t0).toBeLessThan(4000);
+  }, 15_000);
+
+  test('timeout on pause: never hangs in readline fallback', async () => {
+    const t0 = Date.now();
+    const res = await shellFlow({
+      onError: 'stop',
+      commands: [
+        { timeout: 0.4, steps: [{ pause: 'waiting...' }] },
+      ],
+    });
+    expect(res.exitCode).toBe(124);
+    expect(Date.now() - t0).toBeLessThan(4000);
+  }, 15_000);
+
+  test('timeout aborts http::get cleanly via AbortSignal', async () => {
+    const server = http.createServer(() => { /* never responds */ });
+    await new Promise((r) => server.listen(0, '127.0.0.1', r));
+    const port = server.address().port;
+    const t0 = Date.now();
+    try {
+      const res = await shellFlow({
+        onError: 'stop',
+        commands: [
+          { timeout: 0.4, steps: [{ 'http::get::slow': `http://127.0.0.1:${port}/hang` }] },
+        ],
+      });
+      expect(res.exitCode).toBe(124);
+      expect(Date.now() - t0).toBeLessThan(4000);
+    } finally {
+      server.close();
+    }
+  }, 15_000);
+
+  test('timeout on captured command whose pipe is held by setsid survivor does not hang', async () => {
+    const survivorFile = pidFile('setsid');
+    const t0 = Date.now();
+    const res = await shellFlow({
+      onError: 'stop',
+      commands: [
+        {
+          timeout: 0.5,
+          steps: [
+            {
+              'capture::held': `setsid sh -c 'echo $$ > "${survivorFile}"; sleep 25' & sleep 25`,
+            },
+          ],
+        },
+      ],
+    });
+    expect(res.exitCode).toBe(124);
+    expect(Date.now() - t0).toBeLessThan(8000);
+    const pid = readPid(survivorFile);
+    if (pid > 1) try { process.kill(-pid, 'SIGKILL'); } catch {}
+  }, 15_000);
+
+  test('nested parallel branch timeout isolates sibling; outer parallel timeout cascades', async () => {
+    const siblingFile = pidFile('sibling');
+    await shellFlow({
+      onError: 'continue',
+      commands: [
+        {
+          parallel: [
+            { timeout: 0.4, steps: ['sleep 25'], onError: 'continue' },
+            `sleep 0.8 && echo ok > "${siblingFile}"`,
+          ],
+        },
+      ],
+    });
+    expect(fs.existsSync(siblingFile)).toBe(true);
+
+    const aFile = pidFile('outer-a');
+    const bFile = pidFile('outer-b');
+    await shellFlow({
+      onError: 'continue',
+      commands: [
+        {
+          timeout: 0.5,
+          parallel: [
+            `sleep 25 & echo $! > "${aFile}"; sleep 25`,
+            `sleep 25 & echo $! > "${bFile}"; sleep 25`,
+          ],
+        },
+      ],
+    });
+    expect(alive(readPid(aFile))).toBe(false);
+    expect(alive(readPid(bFile))).toBe(false);
+  }, 15_000);
+
+  test('top-level timeout and { command:, timeout: } use seconds (reversing #512)', async () => {
+    const topRes = await shellFlow({
+      timeout: 0.4,
+      onError: 'stop',
+      commands: ['sleep 25'],
+    });
+    expect(topRes.exitCode).toBe(124);
+
+    const cmdRes = await shellFlow({
+      onError: 'stop',
+      commands: [{ command: 'sleep 25', timeout: 0.4 }],
+    });
+    expect(cmdRes.exitCode).toBe(124);
+  }, 15_000);
+
+  test('fork: with timeout: emits a warning', async () => {
+    const warnings = [];
+    const origWarn = console.warn;
+    console.warn = (...args) => warnings.push(args.join(' '));
+    try {
+      await shellFlow({
+        commands: [{ timeout: 1, fork: ['true'] }],
+      });
+    } finally {
+      console.warn = origWarn;
+    }
+    expect(warnings.some((w) => w.includes('fork:') && w.includes('timeout:'))).toBe(true);
+  }, 15_000);
+
+  test('normal dispose() ending a live fork: exits with 0, not 143', async () => {
+    const forkFile = pidFile('live-fork');
+    const res = await shellFlow({
+      commands: [
+        { fork: [`sleep 25 & echo $! > "${forkFile}"; sleep 25`] },
+        'sleep 0.2',
+      ],
+    });
+    expect(res.exitCode).toBe(0);
+    expect(alive(readPid(forkFile))).toBe(false);
+  }, 15_000);
+
+  test('gracefulTimeout > 5 s is honored even with external ProcessManager', async () => {
+    const pm = new ProcessManager({ gracefulTimeout: 5000 });
+    const script = path.join(dir, `grace-${++seq}.mjs`);
+    fs.writeFileSync(script, `
+      process.on('SIGTERM', () => setTimeout(() => process.exit(0), 6500));
+      setTimeout(() => process.exit(0), 25000);
+    `);
+    const t0 = Date.now();
+    try {
+      await shellFlow({
+        processManager: pm,
+        gracefulTimeout: 9000,
+        onError: 'continue',
+        commands: [{ timeout: 0.3, steps: [`"${process.execPath}" "${script}"`] }],
+      });
+      const elapsed = Date.now() - t0;
+      expect(elapsed).toBeGreaterThanOrEqual(6200);
+    } finally {
+      await pm.dispose();
+    }
+  }, 20_000);
+});

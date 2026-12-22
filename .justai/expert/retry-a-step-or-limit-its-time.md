@@ -22,6 +22,7 @@ queries:
   - "Why does retry: 5 only try three times?"
   - "What exit code does a timeout give?"
   - "Does a timeout kill the running command?"
+  - "Does filemap stop on timeout?"
   - "How do I wait for a server to come up?"
 
   # Noun/keyword phrases
@@ -103,15 +104,28 @@ in `codes`, or make the step end with 1:
     - fnode build
 ```
 
-`timeout` is in seconds and stands beside `steps:`, `parallel:` or `fork:`. When the time is
-up the group fails and `frun` ends with exit code 124.
+`timeout` is in **seconds** everywhere in `shell:` — at the top level, on `{ command: ... }`, and beside
+`steps:`, `parallel:` or `fork:` (explicit suffix strings such as `"500ms"`, `"5s"`, or `"1m"` are also
+accepted). This reverses `#512`, where a bare number at the top level or on `command:` meant milliseconds
+in Rust. When the time is up, the group stops cleanly and fails with exit code `124`.
 
-- The command that is still running is not stopped. `frun` waits for it and then exits with
-  124. Give long-running tools their own limit as well when they must be cut off.
-- An `onError: continue` written on the same block does not cover its own timeout. Put it on
-  the group around the block.
+- **Everything in the timed group is stopped before code `124` is returned.** No next command runs, no
+  retry waits or fires, and leftovers of already-exited commands in the group (including macOS
+  `/bin/sleep` orphans) are ended in one `grace` period. *(Breaking change from `0.4.3`, where the
+  running command kept running.)*
+- **Non-abortable exception — `filemap:`:** `@fnet/filemap` has no abort signal today, so a `filemap:`
+  operation that is already running when a timeout expires is cut (the step still fails with `124` and
+  runs no further command), though the in-process `filemap` work itself continues in the background.
+- **`http::`**, **`prompt::`**, and **`pause:`** abort cleanly on timeout (`pause:` does not fall back
+  to `readline` after cancellation), and a captured command whose pipe is held by a `setsid` survivor
+  settles on exit instead of hanging.
+- **`fork:` with `timeout:`** emits a warning because nested `fork:` does not wait. Top-level `fork:`
+  waits for its children, so top-level `timeout:` applies to it.
+- An `onError: continue` written on the same block does not cover its own timeout. Put it on the group
+  around the block; cancellation inside the timed group is never recorded as a command error and never
+  sets `process.exitCode` when the outer policy is `continue`.
 - With `retry` on the same block, the time limit covers all tries together.
-- A timeout stops the outer list too: steps after the block do not run.
+- A timeout stops the outer list when `onError` is `stop`: steps after the block do not run.
 
 ## Related
 

@@ -99,10 +99,11 @@ SIGTERM column.
 await fnetShellFlow({ commands, gracefulTimeout: 10000 });
 ```
 
-`gracefulTimeout` is a number of milliseconds and counts from the signal, for all of it. Anything that is not
-a number above zero (`0`, `"300ms"`) says nothing, and the five seconds count. In a flow it is an
-option of the `shell:` step. `frun` uses five seconds. Runs that end together at a signal share the
-longest time of them.
+`gracefulTimeout` is a number of milliseconds and counts from the signal, for all of it. It is honored
+even when an external `ProcessManager` is passed (such as `frun`, `fnet run`, or `fnode run`) and by
+built-in commands (`sleep:`, `echo:`, `pause:`). Anything that is not a number above zero (`0`, `"300ms"`)
+says nothing, and the five seconds count. In a flow it is an option of the `shell:` step. `frun` uses
+five seconds. Runs that end together at a signal share the longest time of them.
 
 ## Limits
 

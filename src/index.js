@@ -1,8 +1,8 @@
 // Import core modules
-import { ProcessManager, Run, childEnv } from './core/index.js';
+import { ProcessManager, Run, Scope, childEnv, isScopeCancel } from './core/index.js';
 
 // Import utility modules
-import { processTemplates, withRetry, normalizeRetryConfig, withTimeout } from './utils/index.js';
+import { processTemplates, withRetry, normalizeRetryConfig, withTimeout, parseShellTimeout } from './utils/index.js';
 
 // Import executor modules
 import {
@@ -78,7 +78,7 @@ function parseStatement(processor, statement) {
   };
 }
 
-async function dispatchBuiltin(processor, statement, input, originalInput, fullContext, runtimeContext) {
+async function dispatchBuiltin(processor, statement, input, originalInput, fullContext, runtimeContext, scope = null) {
   // For prompt::, allow shorthand: prompt::<contextName> defaults to confirm operation
   let operation, contextName;
   if (processor === 'prompt' && !statement.includes('::')) {
@@ -91,14 +91,14 @@ async function dispatchBuiltin(processor, statement, input, originalInput, fullC
     case 'json': await dispatchJson(operation, contextName, input, originalInput, fullContext, runtimeContext); break;
     case 'txt': await dispatchTxt(operation, contextName, input, fullContext, runtimeContext); break;
     case 'file': await dispatchFile(operation, contextName, input, fullContext, runtimeContext); break;
-    case 'http': await dispatchHttp(operation, contextName, input, fullContext, runtimeContext); break;
+    case 'http': await dispatchHttp(operation, contextName, input, fullContext, runtimeContext, scope); break;
     case 'encode': await dispatchEncode(operation, contextName, input, fullContext, runtimeContext); break;
     case 'decode': await dispatchDecode(operation, contextName, input, fullContext, runtimeContext); break;
     case 'hash': await dispatchHash(operation, contextName, input, fullContext, runtimeContext); break;
     case 'time': await dispatchTime(operation, contextName, input, fullContext, runtimeContext); break;
     case 'assert': await dispatchAssert(operation, contextName, input, fullContext, runtimeContext); break;
     case 'env': await dispatchEnv(operation, contextName, input, fullContext, runtimeContext); break;
-    case 'prompt': await dispatchPrompt(operation, contextName, input, fullContext, runtimeContext); break;
+    case 'prompt': await dispatchPrompt(operation, contextName, input, fullContext, runtimeContext, scope); break;
   }
 }
 
@@ -137,12 +137,12 @@ async function dispatchFile(operation, contextName, input, fullContext, runtimeC
   }
 }
 
-async function dispatchHttp(operation, contextName, input, fullContext, runtimeContext) {
+async function dispatchHttp(operation, contextName, input, fullContext, runtimeContext, scope = null) {
   switch (operation) {
-    case 'get': await executeHttpGet(input, contextName, fullContext, runtimeContext); break;
-    case 'post': await executeHttpPost(input, contextName, fullContext, runtimeContext); break;
-    case 'put': await executeHttpPut(input, contextName, fullContext, runtimeContext); break;
-    case 'delete': await executeHttpDelete(input, contextName, fullContext, runtimeContext); break;
+    case 'get': await executeHttpGet(input, contextName, fullContext, runtimeContext, scope); break;
+    case 'post': await executeHttpPost(input, contextName, fullContext, runtimeContext, scope); break;
+    case 'put': await executeHttpPut(input, contextName, fullContext, runtimeContext, scope); break;
+    case 'delete': await executeHttpDelete(input, contextName, fullContext, runtimeContext, scope); break;
     default: throw new Error(`Unknown http operation: ${operation}. Supported: get, post, put, delete`);
   }
 }
@@ -208,10 +208,10 @@ async function dispatchEnv(operation, contextName, input, fullContext, runtimeCo
   }
 }
 
-async function dispatchPrompt(operation, contextName, input, fullContext, runtimeContext) {
+async function dispatchPrompt(operation, contextName, input, fullContext, runtimeContext, scope = null) {
   switch (operation) {
-    case 'confirm': await executePromptConfirm(input, contextName, fullContext, runtimeContext); break;
-    case 'text': await executePromptText(input, contextName, fullContext, runtimeContext); break;
+    case 'confirm': await executePromptConfirm(input, contextName, fullContext, runtimeContext, scope); break;
+    case 'text': await executePromptText(input, contextName, fullContext, runtimeContext, scope); break;
     default: throw new Error(`Unknown prompt operation: ${operation}. Supported: confirm, text`);
   }
 }
@@ -364,6 +364,7 @@ export default async function ({
   onError = "stop",
   context = {},
   retry = false,
+  timeout,
   gracefulTimeout,
   processManager: externalProcessManager
 }) {
@@ -381,17 +382,22 @@ export default async function ({
   // Use external ProcessManager if provided, otherwise create a local one
   const isExternalPM = !!externalProcessManager;
   // A number of milliseconds, also written as text. Anything else says nothing, and the five seconds count.
-  const grace = typeof gracefulTimeout === 'boolean' ? NaN : Number(gracefulTimeout);
-  const pmOptions = grace > 0 && Number.isFinite(grace) ? { gracefulTimeout: grace } : undefined;
+  const parsedGrace = typeof gracefulTimeout === 'boolean' ? NaN : Number(gracefulTimeout);
+  const hasExplicitGrace = parsedGrace > 0 && Number.isFinite(parsedGrace);
+  const pmOptions = hasExplicitGrace ? { gracefulTimeout: parsedGrace } : undefined;
   const processManager = externalProcessManager || new ProcessManager(pmOptions);
+  const effectiveGrace = hasExplicitGrace ? parsedGrace : processManager.gracefulTimeout;
   const capture = {};
   const processPromises = [];
   const globalRetryConfig = normalizeRetryConfig(retry);
 
   // Create a CommandRunner that provides methods
   const run = new Run(processManager);
+  const rootScope = new Scope({ processManager, grace: effectiveGrace });
+  processManager.registerScope(rootScope);
+
   const runner = {
-    async processCommands(commands, onError, env, wdir, captureName, captureRoot, retryConfig = globalRetryConfig, loopContext = {}) {
+    async processCommands(commands, onError, env, wdir, captureName, captureRoot, retryConfig = globalRetryConfig, loopContext = {}, scope = rootScope) {
       const capture = captureName ? { items: [] } : undefined;
 
       // Merge loop variables (if any) into the shared context for this invocation
@@ -400,7 +406,9 @@ export default async function ({
         : fullContext;
 
       for (let cmd of commands) {
+        scope.throwIfCancelled();
         if (run.isHeld) await run.mayGoOn();
+        scope.throwIfCancelled();
         try {
           // Store original command before template processing (needed for json::stringify)
           const originalCmd = cmd;
@@ -481,11 +489,13 @@ export default async function ({
 
             if (cmdRetryConfig) {
               await withRetry(
-                () => executeCommand(actualCommand, env, wdir, captureTarget, run),
-                cmdRetryConfig
+                () => executeCommand(actualCommand, env, wdir, captureTarget, run, scope),
+                cmdRetryConfig,
+                scope,
+                run
               );
             } else {
-              await executeCommand(actualCommand, env, wdir, captureTarget, run);
+              await executeCommand(actualCommand, env, wdir, captureTarget, run, scope);
             }
 
             // If expression capture was used, store it in captureRoot AND $ context
@@ -555,7 +565,8 @@ export default async function ({
                     : nestedCommand;
                   const bodyCommands = Array.isArray(rawBody) ? rawBody : [rawBody];
                   for (const item of array) {
-                    await this.processCommands(bodyCommands, onError, env, wdir, captureName, captureRoot, retryConfig, { [itemName]: item });
+                    scope.throwIfCancelled();
+                    await this.processCommands(bodyCommands, onError, env, wdir, captureName, captureRoot, retryConfig, { [itemName]: item }, scope);
                   }
                   nestedCommand = null;
                   break;
@@ -568,6 +579,7 @@ export default async function ({
                   let pipeValue = null;
 
                   for (const pipeStep of pipeSteps) {
+                    scope.throwIfCancelled();
                     // Process templates for this step (includes current context)
                     const processedStep = processTemplates(pipeStep, effectiveContext);
 
@@ -578,7 +590,7 @@ export default async function ({
                         // Builtin: use pipeValue as input, store result in _pipe intermediate
                         const { operation, contextName } = parseStatement(parsedPipe.processor, parsedPipe.statement);
                         const builtinInput = pipeValue !== null ? pipeValue : processedStep;
-                        await dispatchBuiltin(parsedPipe.processor, parsedPipe.statement, builtinInput, builtinInput, effectiveContext, runtimeContext);
+                        await dispatchBuiltin(parsedPipe.processor, parsedPipe.statement, builtinInput, builtinInput, effectiveContext, runtimeContext, scope);
                         // Read back the result from runtimeContext
                         pipeValue = runtimeContext[contextName];
                         continue;
@@ -588,7 +600,7 @@ export default async function ({
                     if (typeof processedStep === 'string') {
                       // Shell command: capture stdout, use as next pipeValue
                       const pipeCapture = { items: [] };
-                      await executeCommand(processedStep, env, wdir, pipeCapture, run);
+                      await executeCommand(processedStep, env, wdir, pipeCapture, run, scope);
                       if (pipeCapture.items.length > 0) {
                         pipeValue = pipeCapture.items[pipeCapture.items.length - 1].stdout;
                         if (typeof pipeValue === 'string') {
@@ -606,7 +618,7 @@ export default async function ({
                   const originalInput = typeof originalCmd === 'object' && originalCmd[expressionKey]
                     ? originalCmd[expressionKey]
                     : nestedCommand;
-                  await dispatchBuiltin(parsed.processor, parsed.statement, nestedCommand, originalInput, effectiveContext, runtimeContext);
+                  await dispatchBuiltin(parsed.processor, parsed.statement, nestedCommand, originalInput, effectiveContext, runtimeContext, scope);
                   nestedCommand = null;
                   break;
                 } else {
@@ -624,11 +636,13 @@ export default async function ({
 
                 if (cmdRetryConfig) {
                   await withRetry(
-                    () => executeCommand(nestedCommand, env, wdir, captureTarget, run),
-                    cmdRetryConfig
+                    () => executeCommand(nestedCommand, env, wdir, captureTarget, run, scope),
+                    cmdRetryConfig,
+                    scope,
+                    run
                   );
                 } else {
-                  await executeCommand(nestedCommand, env, wdir, captureTarget, run);
+                  await executeCommand(nestedCommand, env, wdir, captureTarget, run, scope);
                 }
 
                 if (expressionCaptureName && captureTarget) {
@@ -638,7 +652,7 @@ export default async function ({
               } else if (typeof nestedCommand === 'object') {
                 // Nested expression object: { "retry::3": { "capture::logs": "command" } }
                 // Recursively process as a command
-                await this.processCommands([nestedCommand], onError, env, wdir, captureName, captureRoot, expressionRetryConfig || retryConfig);
+                await this.processCommands([nestedCommand], onError, env, wdir, captureName, captureRoot, expressionRetryConfig || retryConfig, loopContext, scope);
               }
 
               continue; // Skip to next command
@@ -684,69 +698,96 @@ export default async function ({
               if (keys.length !== 1) {
                 throw new Error('Sleep command object must contain only the "sleep" key');
               }
-              await executeSleep(cmd.sleep, env, wdir, context);
+              await executeSleep(cmd.sleep, env, wdir, context, run, scope);
             } else if ('echo' in cmd) {
               if (keys.length !== 1) {
                 throw new Error('Echo command object must contain only the "echo" key');
               }
-              await executeEcho(cmd.echo, env, wdir, context);
+              await executeEcho(cmd.echo, env, wdir, context, run, scope);
             } else if ('filemap' in cmd) {
               // Process the filemap command
-              await executeFilemap(cmd.filemap, env, wdir, context);
+              await executeFilemap(cmd.filemap, env, wdir, context, scope);
             } else if ('pause' in cmd) {
               // Process the pause command
-              await executePause(cmd.pause, env, wdir, context);
+              await executePause(cmd.pause, env, wdir, context, run, scope);
             } else if (cmd.steps) {
-              const executeSteps = async () => {
-                if (cmd.useScript) {
-                  await executeStepsWithScript(cmd.steps, cmd.env || env, cmd.wdir || wdir, cmd.captureName, captureRoot, run);
+              const runSteps = async (activeScope) => {
+                const executeSteps = async () => {
+                  if (cmd.useScript) {
+                    await executeStepsWithScript(cmd.steps, cmd.env || env, cmd.wdir || wdir, cmd.captureName, captureRoot, run, activeScope);
+                  } else {
+                    await this.processCommands(cmd.steps, cmd.onError || onError, cmd.env || env, cmd.wdir || wdir, cmd.captureName, captureRoot, cmdRetryConfig, loopContext, activeScope);
+                  }
+                };
+                if (cmdRetryConfig) {
+                  await withRetry(executeSteps, cmdRetryConfig, activeScope, run);
                 } else {
-                  await this.processCommands(cmd.steps, cmd.onError || onError, cmd.env || env, cmd.wdir || wdir, cmd.captureName, captureRoot, cmdRetryConfig, loopContext);
+                  await executeSteps();
                 }
               };
 
-              const wrappedSteps = cmdRetryConfig
-                ? () => withRetry(executeSteps, cmdRetryConfig)
-                : executeSteps;
-
-              if (cmd.timeout) {
-                await withTimeout(wrappedSteps, cmd.timeout);
+              if (cmd.timeout !== undefined && cmd.timeout !== null) {
+                await withTimeout(scope, run, parseShellTimeout(cmd.timeout), runSteps);
               } else {
-                await wrappedSteps();
+                await runSteps(scope);
               }
             } else if (cmd.parallel) {
-              const executeParallel = async () => {
-                await this.handleParallel(cmd.parallel, cmd.onError || onError, cmd.env || env, cmd.wdir || wdir, captureRoot, cmdRetryConfig, loopContext);
+              const runParallel = async (activeScope) => {
+                const executeParallel = async () => {
+                  await this.handleParallel(cmd.parallel, cmd.onError || onError, cmd.env || env, cmd.wdir || wdir, captureRoot, cmdRetryConfig, loopContext, activeScope);
+                };
+                if (cmdRetryConfig) {
+                  await withRetry(executeParallel, cmdRetryConfig, activeScope, run);
+                } else {
+                  await executeParallel();
+                }
               };
 
-              const wrappedParallel = cmdRetryConfig
-                ? () => withRetry(executeParallel, cmdRetryConfig)
-                : executeParallel;
-
-              if (cmd.timeout) {
-                await withTimeout(wrappedParallel, cmd.timeout);
+              if (cmd.timeout !== undefined && cmd.timeout !== null) {
+                await withTimeout(scope, run, parseShellTimeout(cmd.timeout), runParallel);
               } else {
-                await wrappedParallel();
+                await runParallel(scope);
               }
             } else if (cmd.fork) {
+              if (cmd.timeout !== undefined && cmd.timeout !== null && parseShellTimeout(cmd.timeout)) {
+                console.warn(`Warning: timeout: ${cmd.timeout} on fork: has no effect because fork: does not wait.`);
+              }
               const executeFork = async () => {
-                await this.handleFork(cmd.fork, cmd.onError || onError, cmd.env || env, cmd.wdir || wdir, captureRoot, cmdRetryConfig, loopContext);
+                await this.handleFork(cmd.fork, cmd.onError || onError, cmd.env || env, cmd.wdir || wdir, captureRoot, cmdRetryConfig, loopContext, scope);
               };
 
-              const wrappedFork = cmdRetryConfig
-                ? () => withRetry(executeFork, cmdRetryConfig)
-                : executeFork;
-
-              if (cmd.timeout) {
-                await withTimeout(wrappedFork, cmd.timeout);
+              if (cmdRetryConfig) {
+                await withRetry(executeFork, cmdRetryConfig, scope, run);
               } else {
-                await wrappedFork();
+                await executeFork();
+              }
+            } else if (typeof cmd.command === 'string') {
+              const cmdEnv = cmd.env ? { ...env, ...cmd.env } : env;
+              const cmdWdir = cmd.wdir || wdir;
+              const cmdCapture = cmd.captureName ? { items: [] } : capture;
+              const runSingle = async (activeScope) => {
+                const execOne = () => executeCommand(cmd.command, cmdEnv, cmdWdir, cmdCapture, run, activeScope);
+                if (cmdRetryConfig) {
+                  await withRetry(execOne, cmdRetryConfig, activeScope, run);
+                } else {
+                  await execOne();
+                }
+              };
+
+              if (cmd.timeout !== undefined && cmd.timeout !== null) {
+                await withTimeout(scope, run, parseShellTimeout(cmd.timeout), runSingle);
+              } else {
+                await runSingle(scope);
+              }
+              if (cmd.captureName && cmdCapture) {
+                captureRoot[cmd.captureName] = cmdCapture;
+                runtimeContext[cmd.captureName] = cmdCapture;
               }
             }
           }
         } catch (error) {
-          // Told to end: no policy goes on after that
-          if (run.isOver) throw error;
+          // Told to end or cancelled by enclosing scope: NOT a command error.
+          if (run.isOver || scope.isCancelled || isScopeCancel(error)) throw error;
 
           // Collect error information
           const lastError = { message: error.message, command: error.command, code: error.code, onError };
@@ -781,24 +822,27 @@ export default async function ({
       }
     },
 
-    async handleParallel(parallelCommands, onError, env, wdir, captureRoot, retryConfig, loopContext = {}) {
-      const tasks = parallelCommands.map((cmd) =>
-        this.processCommands([cmd], onError, env, wdir, undefined, captureRoot, retryConfig, loopContext)
-      );
+    async handleParallel(parallelCommands, onError, env, wdir, captureRoot, retryConfig, loopContext = {}, parentScope = rootScope) {
+      const branches = parallelCommands.map((cmd) => {
+        const branchScope = parentScope.child();
+        const task = this.processCommands([cmd], onError, env, wdir, undefined, captureRoot, retryConfig, loopContext, branchScope)
+          .finally(() => branchScope.release());
+        return task;
+      });
       if (onError === 'stop') {
-        await Promise.all(tasks);
+        await Promise.all(branches);
       } else {
-        await Promise.allSettled(tasks);
+        await Promise.allSettled(branches);
       }
     },
 
-    async handleFork(forkCommands, onError, env, wdir, captureRoot, retryConfig, loopContext = {}) {
+    async handleFork(forkCommands, onError, env, wdir, captureRoot, retryConfig, loopContext = {}, scope = rootScope) {
       // Handle both string and array inputs
       const commands = typeof forkCommands === 'string' ? [forkCommands] : forkCommands;
 
       // Don't await the promises, just start them and continue
       commands.forEach(cmd => {
-        this.processCommands([cmd], onError, env, wdir, undefined, captureRoot, retryConfig, loopContext)
+        this.processCommands([cmd], onError, env, wdir, undefined, captureRoot, retryConfig, loopContext, scope)
           .catch(_error => {
             // console.error(`Fork error (log): ${_error}`);
           });
@@ -807,23 +851,45 @@ export default async function ({
   };
 
   try {
-    if (commands) {
-      const cmds = Array.isArray(commands) ? commands : [commands];
-      processPromises.push(runner.processCommands(cmds, onError, env, wdir, undefined, capture, globalRetryConfig));
-    }
-    else if (parallel) {
-      processPromises.push(runner.handleParallel(parallel, onError, env, wdir, capture, globalRetryConfig));
-    }
-    else if (fork) {
-      processPromises.push(...fork.map(cmd =>
-        runner.processCommands([cmd], onError, env, wdir, undefined, capture, globalRetryConfig)
-          .catch(error => {
-            if (onError === 'throw') throw error;
-          })
-      ));
+    const runRoot = async (activeScope) => {
+      if (commands) {
+        const cmds = Array.isArray(commands) ? commands : [commands];
+        processPromises.push(runner.processCommands(cmds, onError, env, wdir, undefined, capture, globalRetryConfig, {}, activeScope));
+      }
+      else if (parallel) {
+        processPromises.push(runner.handleParallel(parallel, onError, env, wdir, capture, globalRetryConfig, {}, activeScope));
+      }
+      else if (fork) {
+        processPromises.push(...fork.map(cmd =>
+          runner.processCommands([cmd], onError, env, wdir, undefined, capture, globalRetryConfig, {}, activeScope)
+            .catch(error => {
+              if (onError === 'throw') throw error;
+            })
+        ));
+      }
+      await Promise.all(processPromises);
+    };
+
+    const parsedTopTimeout = parseShellTimeout(timeout);
+    if (parsedTopTimeout) {
+      try {
+        await withTimeout(rootScope, run, parsedTopTimeout, runRoot);
+      } catch (error) {
+        if (run.isOver || isScopeCancel(error)) throw error;
+        const lastError = { message: error.message, command: error.command, code: error.code, onError };
+        capture.error = lastError;
+        capture.errors = capture.errors || [];
+        capture.errors.push(lastError);
+        if (onError === 'stop') {
+          if (!process.exitCode) process.exitCode = error.code || 1;
+        } else if (onError === 'throw') {
+          throw error;
+        }
+      }
+    } else {
+      await runRoot(rootScope);
     }
 
-    await Promise.all(processPromises);
     // Told to end in its last step, it is not a success
     await run.mayGoOn();
 
@@ -845,12 +911,12 @@ export default async function ({
     return result;
   } catch (error) {
     // Make sure to terminate all processes even if an error occurs
-    // console.error(`Error in shell-flow execution: ${error.message}`);
     if (!isExternalPM) {
       await processManager.terminateAll();
     }
     throw error;
   } finally {
+    processManager.unregisterScope(rootScope);
     // Only dispose if we created the ProcessManager locally
     // External ProcessManager lifecycle is managed by the caller
     if (!isExternalPM) {
