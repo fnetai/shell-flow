@@ -332,25 +332,27 @@ describe('Design I — Group Scope & Timeouts (G6, G8, G10)', () => {
     expect(lines.length).toBe(1);
   }, 15_000);
 
-  test('server & with live fork in step 1 survives for step 2 (#1162)', async () => {
+  test('server & with live fork in step 1 survives for step 2 (#1162, #1164)', async () => {
     const srvFile = pidFile('srv-lives');
-    const pm = new ProcessManager();
+    const forkFile = pidFile('srv-fork');
+    // Run with the run's OWN manager (no processManager) so we actually exercise dispose() at return.
+    await shellFlow({
+      commands: [
+        `sleep 25 & echo $! > "${srvFile}"`,
+        { fork: [`sleep 25 & echo $! > "${forkFile}"; sleep 25`] },
+        'sleep 0.2',
+      ],
+    });
+    const srvPid = readPid(srvFile);
+    const forkPid = readPid(forkFile);
     try {
-      await shellFlow({
-        processManager: pm,
-        commands: [
-          `sleep 25 & echo $! > "${srvFile}"`,
-          { fork: ['sleep 25'] },
-          'sleep 0.1',
-        ],
-      });
-      const srvPid = readPid(srvFile);
       expect(srvPid).toBeGreaterThan(1);
+      expect(forkPid).toBeGreaterThan(1);
       expect(alive(srvPid)).toBe(true);
+      expect(alive(forkPid)).toBe(false);
     } finally {
-      await pm.dispose();
-      const srvPid = readPid(srvFile);
       if (srvPid > 1 && alive(srvPid)) try { process.kill(srvPid, 'SIGKILL'); } catch {}
+      if (forkPid > 1 && alive(forkPid)) try { process.kill(forkPid, 'SIGKILL'); } catch {}
     }
   }, 15_000);
 
