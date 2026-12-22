@@ -151,6 +151,17 @@ describe.skipIf(process.platform === 'win32')('a run that is told to end', () =>
   }, 30_000);
 });
 
+describe.skipIf(process.platform === 'win32')('gracefulTimeout', () => {
+  test('as text is a number; a duration says nothing, and the five seconds count', async () => {
+    const [text, duration] = [program('ignores'), program('ignores')];
+    const [a, b] = await Promise.all([[text, '900'], [duration, '300ms']].map(([one, gracefulTimeout]) => ends(runs({ commands: [inAShell(one.command)], gracefulTimeout }), [one], kill('SIGTERM'))));
+    expect([a.left, b.left]).toEqual([0, 0]);
+    expect(a.ms).toBeLessThan(2500);
+    expect(b.ms).toBeGreaterThan(4800);
+    expect(b.ms).toBeLessThan(7500);
+  }, 30_000);
+});
+
 describe.skipIf(process.platform === 'win32')('a run that ends by itself', () => {
   test('ends its forks, gives them their time, and has its own exit code', async () => {
     const [one, two] = [program(900), program(900)];
