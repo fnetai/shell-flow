@@ -157,6 +157,23 @@ describe('shell-flow each:: nesting, StepFormError, and Windows useScript', () =
       const parsed = JSON.parse(bad.stdout.trim());
       expect(parsed.cap.stdout).toContain('ONE');
       expect(parsed.caught?.code).toBe(7);
+
+      // Spaced TEMP/TMP: the temp script path itself contains spaces (e.g. C:\Users\Ada Lovelace).
+      const spacedTmp = fs.realpathSync(fs.mkdtempSync(path.join(tmp, 'temp with space-')));
+      const spacedRun = spawnSync(
+        process.execPath,
+        [
+          '-e',
+          `import shellFlow from ${JSON.stringify(SRC_INDEX)}; await shellFlow({ commands: [{ steps: ['echo SPACED_TMP_OK'], useScript: true }], onError: 'stop' });`,
+        ],
+        {
+          encoding: 'utf8',
+          timeout: 15_000,
+          env: { ...process.env, TEMP: spacedTmp, TMP: spacedTmp, TMPDIR: spacedTmp },
+        }
+      );
+      expect(spacedRun.status, spacedRun.stderr + spacedRun.stdout).toBe(0);
+      expect(spacedRun.stdout).toContain('SPACED_TMP_OK');
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }

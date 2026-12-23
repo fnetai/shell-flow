@@ -90,7 +90,7 @@ export default async function executeStepsWithScript(steps, env, wdir, captureNa
       };
 
       const pcs = isWindows
-        ? spawn(process.env.COMSPEC || 'cmd.exe', ['/d', '/s', '/c', `"${scriptPath}"`], {
+        ? spawn(process.env.COMSPEC || 'cmd.exe', ['/d', '/s', '/c', `""${scriptPath}""`], {
             shell: false,
             windowsVerbatimArguments: true,
             stdio: captureName ? 'pipe' : 'inherit',
