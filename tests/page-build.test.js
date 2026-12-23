@@ -5,8 +5,10 @@ import { test, expect } from 'bun:test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { assertLocalEndTree } from './helpers/assert-local-end-tree.js';
 
 const WORKSPACE = path.resolve(import.meta.dir, '..', '.workspace');
+await assertLocalEndTree({ fromFile: path.join(WORKSPACE, 'dist', 'default', 'esm', 'index.js') });
 
 test('a page build of the published file says "Node.js builtin", and nothing else', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shell-flow-page-'));

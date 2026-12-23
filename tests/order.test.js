@@ -3,8 +3,10 @@
 import { test, expect } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
+import { assertLocalEndTree } from './helpers/assert-local-end-tree.js';
 
 const SHELL_FLOW = path.resolve(import.meta.dir, '..', 'src', 'index.js');
+await assertLocalEndTree({ fromFile: SHELL_FLOW });
 
 test('parallel: commands start in the order in which they are written', () => {
   const script = `import { ChildProcess } from 'node:child_process'; import run from ${JSON.stringify(SHELL_FLOW)};
