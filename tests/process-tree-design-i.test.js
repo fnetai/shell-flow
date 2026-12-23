@@ -43,8 +43,10 @@ const readPid = (file) => {
   return pid;
 };
 
+const posix = process.platform !== 'win32' ? test : test.skip;
+
 describe('Design I — Group Scope & Timeouts (G6, G8, G10)', () => {
-  test('timeout stops mid-command child, sweeps orphan left by exited command, and skips next command', async () => {
+  posix('timeout stops mid-command child, sweeps orphan left by exited command, and skips next command', async () => {
     const orphanFile = pidFile('orphan');
     const nextFile = pidFile('next');
     const pm = new ProcessManager();
@@ -161,7 +163,7 @@ describe('Design I — Group Scope & Timeouts (G6, G8, G10)', () => {
     }
   }, 15_000);
 
-  test('timeout on captured command whose pipe is held by setsid survivor does not hang', async () => {
+  posix('timeout on captured command whose pipe is held by setsid survivor does not hang', async () => {
     const survivorFile = pidFile('setsid');
     const t0 = Date.now();
     const res = await shellFlow({
@@ -183,7 +185,7 @@ describe('Design I — Group Scope & Timeouts (G6, G8, G10)', () => {
     if (pid > 1) try { process.kill(-pid, 'SIGKILL'); } catch {}
   }, 15_000);
 
-  test('nested parallel branch timeout isolates sibling; outer parallel timeout cascades', async () => {
+  posix('nested parallel branch timeout isolates sibling; outer parallel timeout cascades', async () => {
     const siblingFile = pidFile('sibling');
     await shellFlow({
       onError: 'continue',
@@ -216,7 +218,7 @@ describe('Design I — Group Scope & Timeouts (G6, G8, G10)', () => {
     expect(alive(readPid(bFile))).toBe(false);
   }, 15_000);
 
-  test('top-level timeout and { command:, timeout: } use seconds (reversing #512)', async () => {
+  posix('top-level timeout and { command:, timeout: } use seconds (reversing #512)', async () => {
     const topRes = await shellFlow({
       timeout: 0.4,
       onError: 'stop',
@@ -245,7 +247,7 @@ describe('Design I — Group Scope & Timeouts (G6, G8, G10)', () => {
     expect(warnings.some((w) => w.includes('fork:') && w.includes('timeout:'))).toBe(true);
   }, 15_000);
 
-  test('normal dispose() ending a live fork: exits with 0, not 143', async () => {
+  posix('normal dispose() ending a live fork: exits with 0, not 143', async () => {
     const forkFile = pidFile('live-fork');
     const res = await shellFlow({
       commands: [
@@ -257,7 +259,7 @@ describe('Design I — Group Scope & Timeouts (G6, G8, G10)', () => {
     expect(alive(readPid(forkFile))).toBe(false);
   }, 15_000);
 
-  test('gracefulTimeout > 5 s is honored even with external ProcessManager', async () => {
+  posix('gracefulTimeout > 5 s is honored even with external ProcessManager', async () => {
     const pm = new ProcessManager({ gracefulTimeout: 5000 });
     const script = path.join(dir, `grace-${++seq}.mjs`);
     fs.writeFileSync(script, `
@@ -279,7 +281,7 @@ describe('Design I — Group Scope & Timeouts (G6, G8, G10)', () => {
     }
   }, 20_000);
 
-  test('fork: between two commands: local PM ends it on return; external PM (frun) keeps it until idle or dispose', async () => {
+  posix('fork: between two commands: local PM ends it on return; external PM (frun) keeps it until idle or dispose', async () => {
     const localAfter = pidFile('fork-after-local');
     await shellFlow({
       commands: [
@@ -344,7 +346,7 @@ describe('Design I — Group Scope & Timeouts (G6, G8, G10)', () => {
     expect(lines.length).toBe(1);
   }, 15_000);
 
-  test('server & with live fork in step 1 survives for step 2', async () => {
+  posix('server & with live fork in step 1 survives for step 2', async () => {
     const srvFile = pidFile('srv-lives');
     const forkFile = pidFile('srv-fork');
     // Run with the run's OWN manager (no processManager) so we actually exercise dispose() at return.

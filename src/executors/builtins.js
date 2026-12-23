@@ -127,8 +127,7 @@ async function pauseWithReadline(msg, scope) {
 }
 
 /**
- * Pauses execution and waits for the user to press Enter.
- * On Windows, skips `echo "..." && read` and goes straight to cancellable readline.
+ * Pauses execution and waits for the user to press Enter using cancellable readline on all platforms.
  */
 export async function executePause(message, env, wdir, context, run = null, scope = null) {
   try {
@@ -142,21 +141,7 @@ export async function executePause(message, env, wdir, context, run = null, scop
     }
 
     const msg = displayMessage || 'Press Enter to continue...';
-    if (process.platform === 'win32') {
-      await pauseWithReadline(msg, scope);
-      return;
-    }
-
-    const safeMsg = String(msg).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
-    const command = `echo "${safeMsg}" && read`;
-
-    try {
-      await runAlone(command, env, wdir, run, scope);
-    } catch (err) {
-      // Never enter the readline fallback after cancellation (would hang forever on timeout).
-      if (scope?.isCancelled || isScopeCancel(err)) throw err;
-      await pauseWithReadline(msg, scope);
-    }
+    await pauseWithReadline(msg, scope);
   } catch (error) {
     if (scope?.isCancelled || isScopeCancel(error)) throw error;
     throw new ShellError(`Pause operation failed: ${error.message}`, 'pause', 1);
