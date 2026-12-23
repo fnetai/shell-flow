@@ -2,7 +2,11 @@ import { describe, test, expect } from 'bun:test';
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 
+const isWin = process.platform === 'win32';
 const DIST_ESM = path.resolve(import.meta.dir, '..', '.workspace', 'dist', 'default', 'esm', 'index.js');
+const sleepCmd = (ms) => `${JSON.stringify(process.execPath)} -e "setTimeout(function(){}, ${ms})"`;
+const SLEEP_CMD = sleepCmd(2000);
+const FAIL_CMD = `${JSON.stringify(process.execPath)} -e "process.exit(1)"`;
 
 function runFlow(commands, { onError = 'throw', timeoutMs = 15_000, onSpawn } = {}) {
   const code = `
@@ -42,16 +46,16 @@ function runFlow(commands, { onError = 'throw', timeoutMs = 15_000, onSpawn } = 
 
 describe('shell-flow exit: across fork, parallel, retry, timeout, and signals', () => {
   const CASES = [
-    ['main line', [{ exit: 4 }, 'sleep 2; true']],
-    ['inside steps:', [{ steps: [{ exit: 4 }, 'sleep 2; true'] }]],
-    ['fork beside a command', [{ fork: [{ exit: 4 }] }, 'sleep 2; true']],
+    ['main line', [{ exit: 4 }, SLEEP_CMD]],
+    ['inside steps:', [{ steps: [{ exit: 4 }, SLEEP_CMD] }]],
+    ['fork beside a command', [{ fork: [{ exit: 4 }] }, SLEEP_CMD]],
     ['fork beside sleep:', [{ fork: [{ exit: 4 }] }, { sleep: 2 }]],
-    ['fork beside retry delay', [{ fork: [{ exit: 4 }] }, { command: 'false', retry: { attempts: 3, delay: 2000, codes: [1] } }]],
-    ['fork beside group with timeout', [{ fork: [{ exit: 4 }] }, { steps: ['sleep 2; true'], timeout: 5 }]],
-    ['fork with onError continue', [{ fork: [{ exit: 4 }] }, 'sleep 2; true'], 'continue'],
-    ['fork with onError throw', [{ fork: [{ exit: 4 }] }, 'sleep 2; true'], 'throw'],
-    ['top parallel', [{ parallel: [{ steps: [{ sleep: 0.1 }, { exit: 4 }] }, 'sleep 2; true'] }]],
-    ['inner parallel', [{ steps: [{ parallel: [{ steps: [{ sleep: 0.1 }, { exit: 4 }] }, 'sleep 2; true'] }] }]],
+    ['fork beside retry delay', [{ fork: [{ exit: 4 }] }, { command: FAIL_CMD, retry: { attempts: 3, delay: 2000, codes: [1] } }]],
+    ['fork beside group with timeout', [{ fork: [{ exit: 4 }] }, { steps: [SLEEP_CMD], timeout: 5 }]],
+    ['fork with onError continue', [{ fork: [{ exit: 4 }] }, SLEEP_CMD], 'continue'],
+    ['fork with onError throw', [{ fork: [{ exit: 4 }] }, SLEEP_CMD], 'throw'],
+    ['top parallel', [{ parallel: [{ steps: [sleepCmd(100), { exit: 4 }] }, SLEEP_CMD] }]],
+    ['inner parallel', [{ steps: [{ parallel: [{ steps: [sleepCmd(100), { exit: 4 }] }, SLEEP_CMD] }] }]],
   ];
 
   for (const [label, commands, onError = 'throw'] of CASES) {
@@ -69,8 +73,8 @@ describe('shell-flow exit: across fork, parallel, retry, timeout, and signals', 
     const res = await runFlow([
       {
         parallel: [
-          { steps: [{ sleep: 0.05 }, { exit: 4 }] },
-          { steps: [{ sleep: 0.25 }, { exit: 7 }] },
+          { steps: [sleepCmd(50), { exit: 4 }] },
+          { steps: [sleepCmd(250), { exit: 7 }] },
         ],
       },
     ]);
@@ -78,7 +82,7 @@ describe('shell-flow exit: across fork, parallel, retry, timeout, and signals', 
     expect(res.signal).toBeNull();
   }, 20_000);
 
-  test('SIGTERM arriving during exit: ends by SIGTERM', async () => {
+  test.skipIf(isWin)('SIGTERM arriving during exit: ends by SIGTERM', async () => {
     const code = `
       import shellFlow from ${JSON.stringify(DIST_ESM)};
       console.log('READY');
@@ -99,7 +103,7 @@ describe('shell-flow exit: across fork, parallel, retry, timeout, and signals', 
     expect(res.signal).toBe('SIGTERM');
   }, 20_000);
 
-  test('staying program with own SIGTERM listener rejects exit: instead of hanging', async () => {
+  test.skipIf(isWin)('staying program with own SIGTERM listener rejects exit: instead of hanging', async () => {
     const code = `
       import shellFlow from ${JSON.stringify(DIST_ESM)};
       process.on('SIGTERM', () => { console.log('OWN_TERM'); });
