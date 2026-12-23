@@ -1,6 +1,12 @@
 // Import core modules
 import { ProcessManager, Run, Scope, childEnv, isScopeCancel, leave } from './core/index.js';
 
+const KNOWN_STEP_KEYS = new Set([
+  'command', 'steps', 'parallel', 'fork', 'env', 'wdir', 'onError',
+  'captureName', 'useScript', 'retry', 'timeout', 'when', 'exit',
+  'sleep', 'echo', 'filemap', 'pause',
+]);
+
 // Import utility modules
 import { processTemplates, withRetry, normalizeRetryConfig, withTimeout, parseShellTimeout } from './utils/index.js';
 
@@ -503,8 +509,13 @@ export default async function ({
               captureRoot[expressionCaptureName] = captureTarget;
               runtimeContext[expressionCaptureName] = captureTarget; // Also add to $ context
             }
-          } else if (typeof cmd === 'object') {
+          } else if (cmd && typeof cmd === 'object') {
             const keys = Object.keys(cmd);
+            for (const k of keys) {
+              if (!KNOWN_STEP_KEYS.has(k) && !k.includes('::')) {
+                console.warn(`Warning: Unknown step key "${k}" is ignored.`);
+              }
+            }
 
             // Check if any key uses expression syntax (processor::statement)
             const expressionKey = keys.find(k => k.includes('::'));

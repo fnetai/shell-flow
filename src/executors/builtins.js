@@ -17,19 +17,37 @@ async function runAlone(command, env, wdir, run, scope) {
 }
 
 /**
- * Executes a sleep command using the shell's sleep command
+ * Executes a sleep command using a scope-cancellable JS timer on all platforms.
  */
-export async function executeSleep(seconds, env, wdir, context, run = null, scope = null) {
+export async function executeSleep(seconds, _env, _wdir, context, _run = null, scope = null) {
   try {
     scope?.throwIfCancelled();
     const processedSeconds = Number(processTemplates(seconds, context));
 
-    if (Number.isFinite(processedSeconds) && processedSeconds >= 0) {
-      const command = `sleep ${processedSeconds}`;
-      await runAlone(command, env, wdir, run, scope);
-    } else {
+    if (!Number.isFinite(processedSeconds) || processedSeconds < 0) {
       throw new Error(`Invalid sleep duration: ${processedSeconds}. Must be a non-negative number.`);
     }
+
+    const ms = processedSeconds * 1000;
+    if (ms === 0) return;
+
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        scope?.signal?.removeEventListener('abort', onAbort);
+        resolve();
+      }, ms);
+      const onAbort = () => {
+        clearTimeout(timer);
+        reject(scope.reason);
+      };
+      if (scope?.signal) {
+        if (scope.signal.aborted) {
+          onAbort();
+          return;
+        }
+        scope.signal.addEventListener('abort', onAbort, { once: true });
+      }
+    });
   } catch (error) {
     if (scope?.isCancelled || isScopeCancel(error)) throw error;
     throw new ShellError(`Sleep operation failed: ${error.message}`, 'sleep', 1);
@@ -37,12 +55,17 @@ export async function executeSleep(seconds, env, wdir, context, run = null, scop
 }
 
 /**
- * Executes an echo command using the shell's echo command
+ * Executes an echo command: shell-executed on POSIX so shell expansions ($USER, $((2+3)))
+ * continue working, and written directly to stdout on Windows.
  */
 export async function executeEcho(message, env, wdir, context, run = null, scope = null) {
   try {
     scope?.throwIfCancelled();
     const processedMessage = processTemplates(message, context);
+    if (process.platform === 'win32') {
+      process.stdout.write(`${processedMessage}\n`);
+      return;
+    }
     const safeMessage = String(processedMessage).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
     const command = `echo "${safeMessage}"`;
     await runAlone(command, env, wdir, run, scope);
@@ -79,8 +102,26 @@ export async function executeFilemap(config, _env, wdir, context, scope = null) 
   }
 }
 
+async function pauseWithReadline(msg, scope) {
+  const rlModule = await import('node:readline');
+  const rl = rlModule.createInterface({ input: process.stdin, output: process.stdout });
+  await new Promise((resolve, reject) => {
+    const onAbort = () => {
+      rl.close();
+      reject(scope.reason);
+    };
+    scope?.signal?.addEventListener('abort', onAbort, { once: true });
+    rl.question(`${msg}\n`, () => {
+      scope?.signal?.removeEventListener('abort', onAbort);
+      rl.close();
+      resolve();
+    });
+  });
+}
+
 /**
- * Pauses execution and waits for the user to press Enter
+ * Pauses execution and waits for the user to press Enter.
+ * On Windows, skips `echo "..." && read` and goes straight to cancellable readline.
  */
 export async function executePause(message, env, wdir, context, run = null, scope = null) {
   try {
@@ -94,6 +135,11 @@ export async function executePause(message, env, wdir, context, run = null, scop
     }
 
     const msg = displayMessage || 'Press Enter to continue...';
+    if (process.platform === 'win32') {
+      await pauseWithReadline(msg, scope);
+      return;
+    }
+
     const safeMsg = String(msg).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
     const command = `echo "${safeMsg}" && read`;
 
@@ -102,20 +148,7 @@ export async function executePause(message, env, wdir, context, run = null, scop
     } catch (err) {
       // Never enter the readline fallback after cancellation (would hang forever on timeout).
       if (scope?.isCancelled || isScopeCancel(err)) throw err;
-      const rlModule = await import('node:readline');
-      const rl = rlModule.createInterface({ input: process.stdin, output: process.stdout });
-      await new Promise((resolve, reject) => {
-        const onAbort = () => {
-          rl.close();
-          reject(scope.reason);
-        };
-        scope?.signal?.addEventListener('abort', onAbort, { once: true });
-        rl.question(`${msg}\n`, () => {
-          scope?.signal?.removeEventListener('abort', onAbort);
-          rl.close();
-          resolve();
-        });
-      });
+      await pauseWithReadline(msg, scope);
     }
   } catch (error) {
     if (scope?.isCancelled || isScopeCancel(error)) throw error;
