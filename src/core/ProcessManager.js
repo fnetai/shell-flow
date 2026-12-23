@@ -11,6 +11,7 @@ import { makeScopeCancel } from './Scope.js';
 export default class ProcessManager {
   #processes = new Set();
   #scopes = new Set();
+  #keepListeners = new WeakSet();
   #ending = null;
   #gracefulTimeout;
 
@@ -34,9 +35,11 @@ export default class ProcessManager {
 
   track(childProcess, options) {
     this.#processes.add(childProcess);
+    const { silent, ...followOptions } = options || {};
+    if (silent === false) this.#keepListeners.add(childProcess);
     childProcess.once('exit', () => this.#processes.delete(childProcess));
     // Caller-supplied options (such as per-scope gracefulTimeout) win over the manager default.
-    follow(childProcess, { grace: this.#gracefulTimeout, ...options });
+    follow(childProcess, { grace: this.#gracefulTimeout, ...followOptions });
   }
 
   /** Ends the processes and stops watching for errors nobody caught. */
@@ -64,10 +67,11 @@ export default class ProcessManager {
       return;
     }
 
-    // Legacy callers tracking children without a Scope keep silent: true behavior; scoped children keep
-    // listeners so they settle cleanly via their already-cancelled Scope.
+    // Legacy callers tracking children without a Scope keep silent: true behavior on dispose();
+    // scoped children and callers passing silent: false at track() keep listeners so they settle cleanly.
+    // Signal ends (endAll) still strip non-OURS listeners inside @fnet/end-tree.
     for (const child of children) {
-      if (!scopedChildren.has(child)) child.removeAllListeners();
+      if (!scopedChildren.has(child) && !this.#keepListeners.has(child)) child.removeAllListeners();
     }
 
     // At dispose/normal end, do NOT sweep by mark or starts: background processes (`server &`)
