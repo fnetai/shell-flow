@@ -920,7 +920,7 @@ export default async function ({
     }
     throw error;
   } finally {
-    // One release mechanism for both local and external ProcessManagers (#1159):
+    // One release mechanism for both local and external ProcessManagers:
     // - Local PM: dispose() cancels + ends registered scopes, then releases rootScope.
     // - External PM (e.g. frun): do NOT stop rootScope; it stays registered until idle and
     //   unregisters itself then (so caller dispose() or a signal still cancels its fork loops).

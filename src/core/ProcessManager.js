@@ -70,7 +70,7 @@ export default class ProcessManager {
       if (!scopedChildren.has(child)) child.removeAllListeners();
     }
 
-    // At dispose/normal end, do NOT sweep by mark or starts (#1162): background processes (`server &`)
+    // At dispose/normal end, do NOT sweep by mark or starts: background processes (`server &`)
     // live on for later steps and belong to the program root. The mark/starts sweep stays in Scope.stop().
     this.#ending = endChildren(children, {
       grace: timeout,

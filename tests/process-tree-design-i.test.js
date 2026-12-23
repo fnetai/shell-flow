@@ -273,7 +273,7 @@ describe('Design I — Group Scope & Timeouts (G6, G8, G10)', () => {
     }
   }, 20_000);
 
-  test('fork: between two commands: local PM ends it on return; external PM (frun) keeps it until idle or dispose (#1159)', async () => {
+  test('fork: between two commands: local PM ends it on return; external PM (frun) keeps it until idle or dispose', async () => {
     const localAfter = pidFile('fork-after-local');
     await shellFlow({
       commands: [
@@ -315,7 +315,7 @@ describe('Design I — Group Scope & Timeouts (G6, G8, G10)', () => {
     expect(fs.existsSync(extCancelled)).toBe(false);
   }, 15_000);
 
-  test('dispose() while fork: waits in retry delay cancels without running second attempt (#1162)', async () => {
+  test('dispose() while fork: waits in retry delay cancels without running second attempt', async () => {
     const attemptFile = pidFile('fork-retry-attempt');
     const pm = new ProcessManager();
     await shellFlow({
@@ -338,7 +338,7 @@ describe('Design I — Group Scope & Timeouts (G6, G8, G10)', () => {
     expect(lines.length).toBe(1);
   }, 15_000);
 
-  test('server & with live fork in step 1 survives for step 2 (#1162, #1164)', async () => {
+  test('server & with live fork in step 1 survives for step 2', async () => {
     const srvFile = pidFile('srv-lives');
     const forkFile = pidFile('srv-fork');
     // Run with the run's OWN manager (no processManager) so we actually exercise dispose() at return.
