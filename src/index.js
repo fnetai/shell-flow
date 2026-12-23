@@ -6,7 +6,7 @@ const IDENT_KEY_RE = /^[A-Za-z_][A-Za-z0-9_-]*$/;
 const KNOWN_STEP_KEYS = new Set([
   'command', 'steps', 'parallel', 'fork', 'env', 'wdir', 'onError',
   'captureName', 'useScript', 'retry', 'timeout', 'when', 'exit',
-  'sleep', 'echo', 'filemap', 'pause',
+  'sleep', 'echo', 'filemap', 'pause', 'context',
 ]);
 
 // Import utility modules
@@ -422,8 +422,15 @@ export default async function ({
           // Store original command before template processing (needed for json::stringify)
           const originalCmd = cmd;
 
-          // Process templates with current context (includes runtime $ context)
+          // Process templates with current context (includes runtime $ context).
+          // `each::` bodies are kept raw at every depth by processTemplates.
           cmd = processTemplates(cmd, effectiveContext);
+          const cmdLoopContext = (cmd && typeof cmd === 'object' && cmd.context && typeof cmd.context === 'object')
+            ? { ...loopContext, ...cmd.context }
+            : loopContext;
+          const eachLookupContext = (cmd && typeof cmd === 'object' && cmd.context && typeof cmd.context === 'object')
+            ? { ...effectiveContext, ...cmd.context }
+            : effectiveContext;
 
           if (typeof cmd === 'string') {
             // Check if command uses expression syntax (processor::statement)
@@ -566,9 +573,9 @@ export default async function ({
                   const itemName = parsed.statement.substring(0, colonIndex).trim();
                   const arrayPath = parsed.statement.substring(colonIndex + 2).trim();
 
-                  // Resolve the array by traversing the path in effectiveContext
+                  // Resolve the array by traversing the path in eachLookupContext
                   const pathParts = arrayPath.split('.');
-                  let array = effectiveContext;
+                  let array = eachLookupContext;
                   for (const part of pathParts) {
                     if (array == null) break;
                     array = array[part];
@@ -578,15 +585,11 @@ export default async function ({
                     throw new Error(`each:: path "${arrayPath}" did not resolve to an array. Got: ${typeof array}`);
                   }
 
-                  // Use original (unprocessed) body commands so templates resolve per-iteration
-                  // (same technique as json::stringify - body was already template-processed above)
-                  const rawBody = typeof originalCmd === 'object' && originalCmd[expressionKey]
-                    ? originalCmd[expressionKey]
-                    : nestedCommand;
-                  const bodyCommands = Array.isArray(rawBody) ? rawBody : [rawBody];
+                  // `processTemplates` leaves `each::` bodies raw at every depth, so templates resolve per item.
+                  const bodyCommands = Array.isArray(nestedCommand) ? nestedCommand : [nestedCommand];
                   for (const item of array) {
                     scope.throwIfCancelled();
-                    await this.processCommands(bodyCommands, onError, env, wdir, captureName, captureRoot, retryConfig, { [itemName]: item }, scope);
+                    await this.processCommands(bodyCommands, onError, env, wdir, captureName, captureRoot, retryConfig, { ...cmdLoopContext, [itemName]: item }, scope);
                   }
                   nestedCommand = null;
                   break;
@@ -724,7 +727,7 @@ export default async function ({
                   if (cmd.useScript) {
                     await executeStepsWithScript(cmd.steps, cmd.env || env, cmd.wdir || wdir, cmd.captureName, captureRoot, run, activeScope);
                   } else {
-                    await this.processCommands(cmd.steps, cmd.onError || onError, cmd.env || env, cmd.wdir || wdir, cmd.captureName, captureRoot, cmdRetryConfig, loopContext, activeScope, 'steps');
+                    await this.processCommands(cmd.steps, cmd.onError || onError, cmd.env || env, cmd.wdir || wdir, cmd.captureName, captureRoot, cmdRetryConfig, cmdLoopContext, activeScope, 'steps');
                   }
                 };
                 if (cmdRetryConfig) {
@@ -742,7 +745,7 @@ export default async function ({
             } else if (cmd.parallel) {
               const runParallel = async (activeScope) => {
                 const executeParallel = async () => {
-                  await this.handleParallel(cmd.parallel, cmd.onError || onError, cmd.env || env, cmd.wdir || wdir, captureRoot, cmdRetryConfig, loopContext, activeScope);
+                  await this.handleParallel(cmd.parallel, cmd.onError || onError, cmd.env || env, cmd.wdir || wdir, captureRoot, cmdRetryConfig, cmdLoopContext, activeScope);
                 };
                 if (cmdRetryConfig) {
                   await withRetry(executeParallel, cmdRetryConfig, activeScope, run);
@@ -761,7 +764,7 @@ export default async function ({
                 console.warn(`Warning: timeout: ${cmd.timeout} on fork: has no effect because fork: does not wait.`);
               }
               const executeFork = async () => {
-                await this.handleFork(cmd.fork, cmd.onError || onError, cmd.env || env, cmd.wdir || wdir, captureRoot, cmdRetryConfig, loopContext, scope);
+                await this.handleFork(cmd.fork, cmd.onError || onError, cmd.env || env, cmd.wdir || wdir, captureRoot, cmdRetryConfig, cmdLoopContext, scope);
               };
 
               if (cmdRetryConfig) {

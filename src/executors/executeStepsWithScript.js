@@ -89,13 +89,22 @@ export default async function executeStepsWithScript(steps, env, wdir, captureNa
         resolve();
       };
 
-      const pcs = spawn(interpreter, [scriptPath], {
-        shell: true,
-        stdio: captureName ? 'pipe' : 'inherit',
-        env: scope ? scope.env(env) : childEnv(env),
-        cwd,
-        detached: false,
-      });
+      const pcs = isWindows
+        ? spawn(process.env.COMSPEC || 'cmd.exe', ['/d', '/s', '/c', `"${scriptPath}"`], {
+            shell: false,
+            windowsVerbatimArguments: true,
+            stdio: captureName ? 'pipe' : 'inherit',
+            env: scope ? scope.env(env) : childEnv(env),
+            cwd,
+            detached: false,
+          })
+        : spawn(interpreter, [scriptPath], {
+            shell: false,
+            stdio: captureName ? 'pipe' : 'inherit',
+            env: scope ? scope.env(env) : childEnv(env),
+            cwd,
+            detached: false,
+          });
 
       if (scope) {
         if (!scope.track(pcs, { ours: true })) {

@@ -1,3 +1,5 @@
+import { StepFormError } from '../core/ShellError.js';
+
 /**
  * Resolves template variables in a string using context
  * @param {string} str - String with templates
@@ -10,7 +12,7 @@ export function resolveTemplates(str, context) {
   return str.replace(/\{\{([^}|]+?)(!)?(?:\s*\?\s*([^}|]+?))?(?:\s*\|\|\s*([^}|]*))?\s*\}\}/g, (_, path, modifier, conditionalValue, defaultValue) => {
     // Handle strict mode with default value error
     if (modifier === '!' && defaultValue !== undefined) {
-      throw new Error(`Cannot use strict mode (!) with default value for template variable: ${path.trim()}`);
+      throw new StepFormError(`Cannot use strict mode (!) with default value for template variable: ${path.trim()}`);
     }
 
     const trimmedPath = path.trim();
@@ -34,14 +36,16 @@ export function resolveTemplates(str, context) {
     if (value !== undefined) return String(value);
     if (defaultValue !== undefined) return defaultValue.trim() || '';
     if (modifier === '!') {
-      throw new Error(`Required template variable not found: ${trimmedPath}`);
+      throw new StepFormError(`Required template variable not found: ${trimmedPath}`);
     }
     return '';
   });
 }
 
 /**
- * Processes templates in an object or array recursively
+ * Processes templates in an object or array recursively.
+ * Leaves `each::` bodies raw at every depth so their templates resolve per iteration
+ * once the loop variable is in scope.
  * @param {*} input - Input to process
  * @param {Object} context - Context object
  * @returns {*} Processed input
@@ -50,10 +54,19 @@ export function processTemplates(input, context) {
   if (!input) return input;
 
   if (typeof input === 'string') return resolveTemplates(input, context);
-  if (Array.isArray(input)) return input.map(item => processTemplates(item, input.context ? input.context : context));
+  if (Array.isArray(input)) {
+    const nextCtx = input.context ? input.context : context;
+    return input.map(item => processTemplates(item, nextCtx));
+  }
   if (typeof input === 'object') {
+    const ownCtx = input.context && typeof input.context === 'object' ? input.context : null;
+    const nextCtx = ownCtx ? { ...context, ...ownCtx } : context;
     return Object.fromEntries(
-      Object.entries(input).map(([k, v]) => [k, processTemplates(v, input.context ? input.context : context)])
+      Object.entries(input).map(([k, v]) => {
+        if (k.startsWith('each::')) return [k, v];
+        if (k === 'context') return [k, processTemplates(v, context)];
+        return [k, processTemplates(v, nextCtx)];
+      })
     );
   }
   return input;
