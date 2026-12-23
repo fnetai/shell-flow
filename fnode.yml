@@ -17,7 +17,7 @@ commands:
     description: Build with dev tag and start dev CLI
     usage: frun dev
     steps:
-      - fnode build -ftag dev
+      - fnode build --ftag dev
       - fnode cli:dev
 
   node-deploy:
