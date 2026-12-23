@@ -178,4 +178,26 @@ describe('shell-flow each:: nesting, StepFormError, and Windows useScript', () =
       fs.rmSync(tmp, { recursive: true, force: true });
     }
   });
+
+  test('warns on unknown/mistyped when: guards without printing values and keeps existing behavior', () => {
+    const cases = [
+      { when: { equals: ['SECRET_VAL', '2'] }, ran: true, expectWarn: 'when: does not know "equals"' },
+      { when: { exist: '/nope-secret-path' }, ran: true, expectWarn: 'when: does not know "exist"' },
+      { when: [{ equal: ['1', '2'] }], ran: true, expectWarn: 'when: does not take a list' },
+      { when: { equal: ['1', '1'], exits: '/nope-secret-path' }, ran: true, expectWarn: 'multiple keys' },
+      { when: { not: { equal: ['1', '1'] } }, ran: false, expectWarn: '"not" does not take an object or list' },
+    ];
+    for (const c of cases) {
+      const r = runShellFlow({
+        commands: [{ when: c.when, command: 'echo RAN' }],
+        onError: 'stop',
+      });
+      expect(r.status, r.stderr + r.stdout).toBe(0);
+      expect(r.stdout.includes('RAN'), JSON.stringify(c.when)).toBe(c.ran);
+      expect(r.stderr, JSON.stringify(c.when)).toContain(c.expectWarn);
+      expect(r.stderr).toContain('Known: equal, not, contains, gt, gte, lt, lte, exists.');
+      expect(r.stderr).not.toContain('SECRET_VAL');
+      expect(r.stderr).not.toContain('/nope-secret-path');
+    }
+  });
 });

@@ -245,6 +245,36 @@ import { resolve } from 'node:path';
  * @param {any} condition - The when condition value (already template-processed)
  * @returns {boolean}
  */
+const KNOWN_WHEN_KEYS = ['equal', 'not', 'contains', 'gt', 'gte', 'lt', 'lte', 'exists'];
+const KNOWN_WHEN_KEY_SET = new Set(KNOWN_WHEN_KEYS);
+const KNOWN_WHEN_LIST = KNOWN_WHEN_KEYS.join(', ');
+
+function formatSafeWhenKey(key) {
+  return IDENT_KEY_RE.test(key) ? `"${key}"` : '<non-identifier key>';
+}
+
+function warnInvalidWhen(condition) {
+  if (Array.isArray(condition)) {
+    const outcome = condition.length === 0 ? 'skips' : 'runs';
+    console.warn(`Warning: when: does not take a list, so the step ${outcome}. Known: ${KNOWN_WHEN_LIST}.`);
+    return;
+  }
+  if (!condition || typeof condition !== 'object') return;
+  const wkeys = Object.keys(condition);
+  for (const k of wkeys) {
+    if (!KNOWN_WHEN_KEY_SET.has(k)) {
+      const outcome = wkeys.some((x) => KNOWN_WHEN_KEY_SET.has(x)) ? 'is ignored' : 'runs';
+      console.warn(`Warning: when: does not know ${formatSafeWhenKey(k)}, so the step ${outcome}. Known: ${KNOWN_WHEN_LIST}.`);
+    }
+  }
+  if (wkeys.length > 1) {
+    console.warn(`Warning: when: has multiple keys (${wkeys.map(formatSafeWhenKey).join(', ')}); only the first known key is checked. Known: ${KNOWN_WHEN_LIST}.`);
+  }
+  if ('not' in condition && condition.not !== null && typeof condition.not === 'object') {
+    console.warn(`Warning: when: "not" does not take an object or list, so the step never runs. Known: ${KNOWN_WHEN_LIST}.`);
+  }
+}
+
 function evaluateWhen(condition) {
   if (condition === null || condition === undefined) return false;
 
@@ -686,6 +716,7 @@ export default async function ({
 
             // Evaluate `when` condition — skip step if falsy
             if ('when' in cmd) {
+              warnInvalidWhen(cmd.when);
               const shouldRun = evaluateWhen(cmd.when);
               if (!shouldRun) {
                 continue; // Skip this step silently

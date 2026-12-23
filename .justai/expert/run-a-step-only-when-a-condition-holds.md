@@ -106,6 +106,9 @@ Write such a group as a list, so that the value is known when the condition is r
 - `when:` needs a block beside it: `steps:`, `parallel:` or `fork:`.
 - There is no else. Write a second block with the opposite condition (`not`).
 - A skipped block does not change the exit code.
+- An unknown key in `when:`, more than one key, a list, or an object/list under `not:` prints a
+  warning naming the key and the known keys (never a value), while keeping the existing
+  behavior so existing flows do not break.
 
 ## Related
 
