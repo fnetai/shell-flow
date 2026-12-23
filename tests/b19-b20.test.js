@@ -1,7 +1,7 @@
 import { describe, test, expect } from 'bun:test';
-import path from 'node:path';
+import { findBuild } from './helpers/find-build.js';
 
-const DIST_ESM = path.resolve(import.meta.dir, '..', '.workspace', 'bun', 'dist', 'default', 'esm', 'index.js');
+const DIST_ESM = findBuild();
 
 async function runSnippet(code, { stdin } = {}) {
   const proc = Bun.spawn([process.execPath, '-e', code], {

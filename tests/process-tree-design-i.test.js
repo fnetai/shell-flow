@@ -5,10 +5,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
+import { pathToFileURL } from 'node:url';
 import { assertLocalEndTree } from './helpers/assert-local-end-tree.js';
-import shellFlow, { ProcessManager } from '../.workspace/dist/default/esm/index.js';
+import { findBuild } from './helpers/find-build.js';
 
-await assertLocalEndTree({ fromFile: path.resolve(import.meta.dir, '..', '.workspace', 'dist', 'default', 'esm', 'index.js') });
+const DIST_ESM = findBuild();
+await assertLocalEndTree({ fromFile: DIST_ESM });
+const { default: shellFlow, ProcessManager } = await import(pathToFileURL(DIST_ESM).href);
 
 const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sf-design-i-')));
 const spawnedPids = new Set();

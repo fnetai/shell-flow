@@ -6,15 +6,16 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { assertLocalEndTree } from './helpers/assert-local-end-tree.js';
+import { findBuild } from './helpers/find-build.js';
 
-const WORKSPACE = path.resolve(import.meta.dir, '..', '.workspace');
-await assertLocalEndTree({ fromFile: path.join(WORKSPACE, 'dist', 'default', 'esm', 'index.js') });
+const DIST_ESM = findBuild();
+await assertLocalEndTree({ fromFile: DIST_ESM });
 
 test('a page build of the published file says "Node.js builtin", and nothing else', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shell-flow-page-'));
   try {
     const entry = path.join(dir, 'page.js');
-    fs.writeFileSync(entry, `import run from ${JSON.stringify(path.join(WORKSPACE, 'dist', 'default', 'esm', 'index.js'))}; console.log(run);`);
+    fs.writeFileSync(entry, `import run from ${JSON.stringify(DIST_ESM)}; console.log(run);`);
     let logs;
     try {
       ({ logs } = await Bun.build({ entrypoints: [entry], target: 'browser' }));

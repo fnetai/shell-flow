@@ -1,9 +1,10 @@
 import { describe, test, expect } from 'bun:test';
 import { spawn } from 'node:child_process';
 import path from 'node:path';
+import { findBuild } from './helpers/find-build.js';
 
 const isWin = process.platform === 'win32';
-const DIST_ESM = path.resolve(import.meta.dir, '..', '.workspace', 'dist', 'default', 'esm', 'index.js');
+const DIST_ESM = findBuild();
 const sleepCmd = (ms) => `${JSON.stringify(process.execPath)} -e "setTimeout(function(){}, ${ms})"`;
 const SLEEP_CMD = sleepCmd(2000);
 const FAIL_CMD = `${JSON.stringify(process.execPath)} -e "process.exit(1)"`;
