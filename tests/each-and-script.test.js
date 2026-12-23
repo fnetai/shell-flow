@@ -117,7 +117,7 @@ describe('shell-flow each:: nesting, StepFormError, and Windows useScript', () =
     expect(r.stderr).toContain('Required template variable not found: missing');
   });
 
-  test('useScript: true runs batch/shell commands without hanging, propagates failure, and removes temp script', () => {
+  test('useScript: true runs batch/shell commands without hanging, emits no command echo, propagates failure, and removes temp script', () => {
     const ok = runShellFlow({
       commands: [
         {
@@ -128,8 +128,7 @@ describe('shell-flow each:: nesting, StepFormError, and Windows useScript', () =
       onError: 'stop',
     });
     expect(ok.status, ok.stderr + ok.stdout).toBe(0);
-    expect(ok.stdout).toContain('SCRIPT_RAN_OK');
-    expect(ok.stdout).toContain('SECOND_LINE');
+    expect(stripQuotes(ok.stdout)).toEqual(['SCRIPT_RAN_OK', 'SECOND_LINE']);
 
     const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sf-script-space dir-')));
     try {
@@ -155,16 +154,16 @@ describe('shell-flow each:: nesting, StepFormError, and Windows useScript', () =
       });
       expect(bad.status, bad.stderr + bad.stdout).toBe(0);
       const parsed = JSON.parse(bad.stdout.trim());
-      expect(parsed.cap.stdout).toContain('ONE');
+      expect(parsed.cap.stdout.replace(/\r\n/g, '\n').trim()).toBe('ONE');
       expect(parsed.caught?.code).toBe(7);
 
-      // Spaced TEMP/TMP: the temp script path itself contains spaces (e.g. C:\Users\Ada Lovelace).
+      // Spaced TEMP/TMP with captureName: entire captured stdout must be exact (no @echo / command text leaked).
       const spacedTmp = fs.realpathSync(fs.mkdtempSync(path.join(tmp, 'temp with space-')));
       const spacedRun = spawnSync(
         process.execPath,
         [
           '-e',
-          `import shellFlow from ${JSON.stringify(SRC_INDEX)}; await shellFlow({ commands: [{ steps: ['echo SPACED_TMP_OK'], useScript: true }], onError: 'stop' });`,
+          `import shellFlow from ${JSON.stringify(SRC_INDEX)}; const res = await shellFlow({ commands: [{ steps: ['echo SPACED_TMP_OK'], useScript: true, captureName: 'scriptCap' }], onError: 'stop' }); console.log(JSON.stringify(res.scriptCap?.stdout ?? ''));`,
         ],
         {
           encoding: 'utf8',
@@ -173,13 +172,13 @@ describe('shell-flow each:: nesting, StepFormError, and Windows useScript', () =
         }
       );
       expect(spacedRun.status, spacedRun.stderr + spacedRun.stdout).toBe(0);
-      expect(spacedRun.stdout).toContain('SPACED_TMP_OK');
+      expect(JSON.parse(spacedRun.stdout.trim()).replace(/\r\n/g, '\n').trim()).toBe('SPACED_TMP_OK');
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
   });
 
-  test('warns on unknown/mistyped when: guards without printing values and keeps existing behavior', () => {
+  test('warns on unknown/mistyped when: guards without printing values, once per run in loops, and keeps existing behavior', () => {
     const cases = [
       { when: { equals: ['SECRET_VAL', '2'] }, ran: true, expectWarn: 'when: does not know "equals"' },
       { when: { exist: '/nope-secret-path' }, ran: true, expectWarn: 'when: does not know "exist"' },
@@ -199,5 +198,24 @@ describe('shell-flow each:: nesting, StepFormError, and Windows useScript', () =
       expect(r.stderr).not.toContain('SECRET_VAL');
       expect(r.stderr).not.toContain('/nope-secret-path');
     }
+
+    // In a 3-item each:: loop, each warning text prints exactly once per run.
+    const loopRun = runShellFlow({
+      context: { xs: [1, 2, 3] },
+      commands: [
+        {
+          'each::it::xs': [
+            { when: { equals: ['1', '2'] }, command: 'echo L{{it}}', comands: ['nope'] },
+          ],
+        },
+      ],
+      onError: 'stop',
+    });
+    expect(loopRun.status, loopRun.stderr + loopRun.stdout).toBe(0);
+    expect(stripQuotes(loopRun.stdout)).toEqual(['L1', 'L2', 'L3']);
+    const whenMatches = loopRun.stderr.match(/Warning: when: does not know "equals"/g) || [];
+    const keyMatches = loopRun.stderr.match(/Warning: Unknown step key "comands" is ignored\./g) || [];
+    expect(whenMatches).toHaveLength(1);
+    expect(keyMatches).toHaveLength(1);
   });
 });

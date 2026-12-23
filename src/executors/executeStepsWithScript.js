@@ -29,10 +29,7 @@ export default async function executeStepsWithScript(steps, env, wdir, captureNa
   const scriptPath = `${tmpFileName}${scriptExtension}`;
   const interpreter = isWindows ? 'cmd.exe' : 'sh';
 
-  let scriptContent = '';
-  if (!isWindows) {
-    scriptContent += '#!/bin/sh\n\n';
-  }
+  let scriptContent = isWindows ? '@echo off\r\n' : '#!/bin/sh\n\n';
 
   for (const step of steps) {
     if (typeof step === 'string') {

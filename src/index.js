@@ -253,10 +253,10 @@ function formatSafeWhenKey(key) {
   return IDENT_KEY_RE.test(key) ? `"${key}"` : '<non-identifier key>';
 }
 
-function warnInvalidWhen(condition) {
+function warnInvalidWhen(condition, warn = console.warn) {
   if (Array.isArray(condition)) {
     const outcome = condition.length === 0 ? 'skips' : 'runs';
-    console.warn(`Warning: when: does not take a list, so the step ${outcome}. Known: ${KNOWN_WHEN_LIST}.`);
+    warn(`Warning: when: does not take a list, so the step ${outcome}. Known: ${KNOWN_WHEN_LIST}.`);
     return;
   }
   if (!condition || typeof condition !== 'object') return;
@@ -264,14 +264,14 @@ function warnInvalidWhen(condition) {
   for (const k of wkeys) {
     if (!KNOWN_WHEN_KEY_SET.has(k)) {
       const outcome = wkeys.some((x) => KNOWN_WHEN_KEY_SET.has(x)) ? 'is ignored' : 'runs';
-      console.warn(`Warning: when: does not know ${formatSafeWhenKey(k)}, so the step ${outcome}. Known: ${KNOWN_WHEN_LIST}.`);
+      warn(`Warning: when: does not know ${formatSafeWhenKey(k)}, so the step ${outcome}. Known: ${KNOWN_WHEN_LIST}.`);
     }
   }
   if (wkeys.length > 1) {
-    console.warn(`Warning: when: has multiple keys (${wkeys.map(formatSafeWhenKey).join(', ')}); only the first known key is checked. Known: ${KNOWN_WHEN_LIST}.`);
+    warn(`Warning: when: has multiple keys (${wkeys.map(formatSafeWhenKey).join(', ')}); only the first known key is checked. Known: ${KNOWN_WHEN_LIST}.`);
   }
   if ('not' in condition && condition.not !== null && typeof condition.not === 'object') {
-    console.warn(`Warning: when: "not" does not take an object or list, so the step never runs. Known: ${KNOWN_WHEN_LIST}.`);
+    warn(`Warning: when: "not" does not take an object or list, so the step never runs. Known: ${KNOWN_WHEN_LIST}.`);
   }
 }
 
@@ -428,6 +428,12 @@ export default async function ({
   const capture = {};
   const processPromises = [];
   const globalRetryConfig = normalizeRetryConfig(retry);
+  const seenWarnings = new Set();
+  const warnOnce = (msg) => {
+    if (seenWarnings.has(msg)) return;
+    seenWarnings.add(msg);
+    console.warn(msg);
+  };
 
   // Create a CommandRunner that provides methods
   const run = new Run(processManager);
@@ -555,10 +561,10 @@ export default async function ({
             for (const k of keys) {
               if (!KNOWN_STEP_KEYS.has(k) && !k.includes('::')) {
                 if (IDENT_KEY_RE.test(k)) {
-                  console.warn(`Warning: Unknown step key "${k}" is ignored.`);
+                  warnOnce(`Warning: Unknown step key "${k}" is ignored.`);
                 } else if (!warnedMap) {
                   warnedMap = true;
-                  console.warn(`Warning: step ${idx + 1} of ${listLabel} is a map, not a command, and is ignored. A command that contains ": " must be quoted.`);
+                  warnOnce(`Warning: step ${idx + 1} of ${listLabel} is a map, not a command, and is ignored. A command that contains ": " must be quoted.`);
                 }
               }
             }
@@ -716,7 +722,7 @@ export default async function ({
 
             // Evaluate `when` condition — skip step if falsy
             if ('when' in cmd) {
-              warnInvalidWhen(cmd.when);
+              warnInvalidWhen(cmd.when, warnOnce);
               const shouldRun = evaluateWhen(cmd.when);
               if (!shouldRun) {
                 continue; // Skip this step silently
