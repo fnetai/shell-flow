@@ -1,5 +1,5 @@
 // Import core modules
-import { ProcessManager, Run, Scope, childEnv, isScopeCancel } from './core/index.js';
+import { ProcessManager, Run, Scope, childEnv, isScopeCancel, leave } from './core/index.js';
 
 // Import utility modules
 import { processTemplates, withRetry, normalizeRetryConfig, withTimeout, parseShellTimeout } from './utils/index.js';
@@ -675,22 +675,10 @@ export default async function ({
               }
               const exitCode = Number(cmd.exit); // Already processed by template above
               if (Number.isInteger(exitCode) && exitCode >= 0 && exitCode <= 127) {
-                // Gracefully terminate all processes before exiting
-                // console.log(`Exiting with code ${exitCode}...`);
-
-                // Set the exit code first
-                process.exitCode = exitCode;
-
-                await run.terminateAll();
-                // Told to end meanwhile: the program ends by that
-                await run.mayGoOn();
-
-                // Add a small delay to ensure all console output is flushed
-                await new Promise(resolve => setTimeout(resolve, 200));
-
-                // Break the loop to stop execution and return normally
-                // This allows the parent process to read the exitCode from the result
-                process.exit(exitCode);
+                // Begin leaving via @fnet/end-tree so sibling fork/parallel branches park
+                // instead of rejecting with "ProcessManager disposed", and every copy of
+                // end-tree (e.g. pipeline:, call: bin:) sees shared.exiting.
+                await leave(exitCode);
               } else {
                 throw new Error(`Invalid exit code: ${exitCode}. Must be integer between 0 and 127.`);
               }
