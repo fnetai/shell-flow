@@ -132,15 +132,20 @@ describe('Design I — Group Scope & Timeouts (G6, G8, G10)', () => {
     expect(Date.now() - t0).toBeLessThan(4000);
   }, 15_000);
 
-  test('timeout on pause: never hangs in readline fallback', async () => {
+  test('timeout on pause: stops waiting cleanly with 124', async () => {
+    const { spawn } = await import('node:child_process');
     const t0 = Date.now();
-    const res = await shellFlow({
-      onError: 'stop',
-      commands: [
-        { timeout: 0.4, steps: [{ pause: 'waiting...' }] },
-      ],
+    const code = `
+      import run from ${JSON.stringify(DIST_ESM)};
+      const res = await run({ onError: 'stop', commands: [{ timeout: 0.4, steps: [{ pause: 'waiting...' }] }] });
+      process.exit(res.exitCode);
+    `;
+    const exitCode = await new Promise((resolve, reject) => {
+      const child = spawn(process.execPath, ['-e', code], { stdio: ['pipe', 'pipe', 'pipe'] });
+      child.once('error', (err) => { child.stdin.destroy(); reject(err); });
+      child.once('exit', (c) => { child.stdin.destroy(); resolve(c); });
     });
-    expect(res.exitCode).toBe(124);
+    expect(exitCode).toBe(124);
     expect(Date.now() - t0).toBeLessThan(4000);
   }, 15_000);
 
