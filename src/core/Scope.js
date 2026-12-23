@@ -190,6 +190,7 @@ export default class Scope {
     this.#pm.track(childProcess, {
       ...options,
       mark: this.ownMark,
+      marks: this.#marks,
       starts: this.#starts,
       grace: this.#grace,
     });
