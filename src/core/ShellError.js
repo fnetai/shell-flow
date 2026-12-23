@@ -19,3 +19,10 @@ export default class ShellError extends Error {
   }
 }
 
+export class StepFormError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'StepFormError';
+  }
+}
+

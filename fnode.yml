@@ -116,27 +116,27 @@ commands:
     steps:
       - echo "=== Process Control Tests ==="
       - echo ""
-      - echo "Test 6.1: Signal handling (CTRL+C)"
-      - echo "  Run: fnode cli --config control-06-signal-handling"
+      - 'echo "Test 6.1: Signal handling (CTRL+C)"'
+      - 'echo "  Run: fnode cli --config control-06-signal-handling"'
       - echo "  Then press CTRL+C and verify all processes terminate"
       - echo ""
-      - echo "Test 6.2: Complete termination with exit command"
-      - echo "  Run: fnode cli --config control-07-complete-termination"
+      - 'echo "Test 6.2: Complete termination with exit command"'
+      - 'echo "  Run: fnode cli --config control-07-complete-termination"'
       - echo "  Verify all background processes terminate on exit"
       - echo ""
-      - echo "Test 6.3: Nested CTRL+C test"
-      - echo "  Run: fnode cli --config test-ctrl-c-nested"
+      - 'echo "Test 6.3: Nested CTRL+C test"'
+      - 'echo "  Run: fnode cli --config test-ctrl-c-nested"'
       - echo "  Then press CTRL+C and verify all nested processes terminate"
       - echo ""
-      - echo "Test 6.4: HTTP servers with proper termination"
-      - echo "  Run: fnode cli --config control-08-http-servers"
+      - 'echo "Test 6.4: HTTP servers with proper termination"'
+      - 'echo "  Run: fnode cli --config control-08-http-servers"'
       - echo "  Verify HTTP servers are properly terminated on exit"
       - echo ""
-      - echo "Test 6.5: HTTP servers with error handling"
-      - echo "  Run: fnode cli --config control-09-http-servers-error"
+      - 'echo "Test 6.5: HTTP servers with error handling"'
+      - 'echo "  Run: fnode cli --config control-09-http-servers-error"'
       - echo "  Verify HTTP servers are properly terminated on error"
       - echo ""
-      - echo "To verify cleanup after each test:"
+      - 'echo "To verify cleanup after each test:"'
       - echo "  ps aux | grep -E '(sleep|node|bun)' | grep -v grep"
 
   test-expression:
@@ -225,22 +225,22 @@ commands:
     steps:
       - echo "=== Signal Cleanup Tests ==="
       - echo ""
-      - echo "Test 1: Normal (sequential) — single server"
-      - echo "  Run: fnode cli --config signal-01-normal"
+      - 'echo "Test 1: Normal (sequential) — single server"'
+      - 'echo "  Run: fnode cli --config signal-01-normal"'
       - echo "  Then press CTRL+C and verify server terminates"
       - echo ""
-      - echo "Test 2: Fork — 3 servers (graceful, no-handler, long-running)"
-      - echo "  Run: fnode cli --config signal-02-fork"
+      - 'echo "Test 2: Fork — 3 servers (graceful, no-handler, long-running)"'
+      - 'echo "  Run: fnode cli --config signal-02-fork"'
       - echo "  Then press CTRL+C and verify ALL 3 servers terminate"
       - echo ""
-      - echo "Test 3: Parallel — 3 servers (graceful, no-handler, long-running)"
-      - echo "  Run: fnode cli --config signal-03-parallel"
+      - 'echo "Test 3: Parallel — 3 servers (graceful, no-handler, long-running)"'
+      - 'echo "  Run: fnode cli --config signal-03-parallel"'
       - echo "  Then press CTRL+C and verify ALL 3 servers terminate"
       - echo ""
-      - echo "After each test, verify no zombie processes:"
-      - echo "  curl http://localhost:4001 # should fail"
-      - echo "  curl http://localhost:4002 # should fail"
-      - echo "  curl http://localhost:4003 # should fail"
+      - 'echo "After each test, verify no zombie processes:"'
+      - 'echo "  curl http://localhost:4001 # should fail"'
+      - 'echo "  curl http://localhost:4002 # should fail"'
+      - 'echo "  curl http://localhost:4003 # should fail"'
 
   # === Tests that throw errors (run separately) ===
 

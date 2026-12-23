@@ -18,7 +18,7 @@ async function runSnippet(code, { stdin } = {}) {
 }
 
 describe('B19 & B20: unknown step key warnings & cross-platform builtins', () => {
-  test('B19: warns with key name ONLY (never value) on unknown step keys', async () => {
+  test('B19: warns with key name ONLY on identifier keys and redacts map-form command keys', async () => {
     const sentinel = 'TOP_SECRET_VALUE_999';
     const r = await runSnippet(`
       import shellFlow from ${JSON.stringify(DIST_ESM)};
@@ -28,9 +28,19 @@ describe('B19 & B20: unknown step key warnings & cross-platform builtins', () =>
     `);
     expect(r.stderr).toContain('bogusFlag');
     expect(r.stderr).not.toContain(sentinel);
+
+    const keySentinel = 'TOP_SECRET_KEY_777';
+    const rMap = await runSnippet(`
+      import shellFlow from ${JSON.stringify(DIST_ESM)};
+      await shellFlow({
+        commands: [{ 'mysql -p${keySentinel} -e "select 1 as a': 'b"' }],
+      });
+    `);
+    expect(rMap.stderr).toContain('is a map, not a command');
+    expect(rMap.stderr).not.toContain(keySentinel);
   });
 
-  test('B20: sleep uses scope-cancellable JS timer on all OSes', async () => {
+  test('B20: sleep uses scope-cancellable JS timer on all OSes (including > 24.8 days)', async () => {
     const t0 = Date.now();
     const r = await runSnippet(`
       import shellFlow from ${JSON.stringify(DIST_ESM)};
@@ -43,6 +53,35 @@ describe('B19 & B20: unknown step key warnings & cross-platform builtins', () =>
     const elapsed = Date.now() - t0;
     expect(r.status).toBe(0);
     expect(elapsed).toBeLessThan(3000);
+
+    const t1 = Date.now();
+    const rLong = await runSnippet(`
+      import shellFlow from ${JSON.stringify(DIST_ESM)};
+      await shellFlow({
+        timeout: '150ms',
+        onError: 'continue',
+        commands: [{ sleep: 3000000 }],
+      });
+    `);
+    const elapsedLong = Date.now() - t1;
+    expect(rLong.status).toBe(0);
+    expect(elapsedLong).toBeGreaterThanOrEqual(100);
+    expect(elapsedLong).toBeLessThan(3000);
+    expect(rLong.stderr).not.toContain('TimeoutOverflowWarning');
+  });
+
+  test('C: StepFormError prints message even under onError: stop', async () => {
+    for (const badStep of [{ echo: 'x', captureName: 'c' }, { echo: 'x', when: true }]) {
+      const r = await runSnippet(`
+        import shellFlow from ${JSON.stringify(DIST_ESM)};
+        await shellFlow({
+          onError: 'stop',
+          commands: [${JSON.stringify(badStep)}],
+        });
+      `);
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain('Echo command object must contain only the "echo" key');
+    }
   });
 
   test('B20: echo preserves shell expansion on POSIX and writes directly on Windows', async () => {

@@ -16,8 +16,11 @@ async function runAlone(command, env, wdir, run, scope) {
   }
 }
 
+const MAX_TIMER_MS = 2_147_483_647;
+
 /**
  * Executes a sleep command using a scope-cancellable JS timer on all platforms.
+ * Splits durations exceeding 2^31-1 ms (~24.8 days) into chunks to avoid TimeoutOverflowWarning.
  */
 export async function executeSleep(seconds, _env, _wdir, context, _run = null, scope = null) {
   try {
@@ -28,26 +31,28 @@ export async function executeSleep(seconds, _env, _wdir, context, _run = null, s
       throw new Error(`Invalid sleep duration: ${processedSeconds}. Must be a non-negative number.`);
     }
 
-    const ms = processedSeconds * 1000;
-    if (ms === 0) return;
-
-    await new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        scope?.signal?.removeEventListener('abort', onAbort);
-        resolve();
-      }, ms);
-      const onAbort = () => {
-        clearTimeout(timer);
-        reject(scope.reason);
-      };
-      if (scope?.signal) {
-        if (scope.signal.aborted) {
-          onAbort();
-          return;
+    let remaining = processedSeconds * 1000;
+    while (remaining > 0) {
+      const chunk = Math.min(remaining, MAX_TIMER_MS);
+      await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+          scope?.signal?.removeEventListener('abort', onAbort);
+          resolve();
+        }, chunk);
+        const onAbort = () => {
+          clearTimeout(timer);
+          reject(scope.reason);
+        };
+        if (scope?.signal) {
+          if (scope.signal.aborted) {
+            onAbort();
+            return;
+          }
+          scope.signal.addEventListener('abort', onAbort, { once: true });
         }
-        scope.signal.addEventListener('abort', onAbort, { once: true });
-      }
-    });
+      });
+      remaining -= chunk;
+    }
   } catch (error) {
     if (scope?.isCancelled || isScopeCancel(error)) throw error;
     throw new ShellError(`Sleep operation failed: ${error.message}`, 'sleep', 1);
@@ -56,14 +61,16 @@ export async function executeSleep(seconds, _env, _wdir, context, _run = null, s
 
 /**
  * Executes an echo command: shell-executed on POSIX so shell expansions ($USER, $((2+3)))
- * continue working, and written directly to stdout on Windows.
+ * continue working, and written directly to stdout (awaiting completion) on Windows.
  */
 export async function executeEcho(message, env, wdir, context, run = null, scope = null) {
   try {
     scope?.throwIfCancelled();
     const processedMessage = processTemplates(message, context);
     if (process.platform === 'win32') {
-      process.stdout.write(`${processedMessage}\n`);
+      await new Promise((resolve, reject) => {
+        process.stdout.write(`${processedMessage}\n`, (err) => (err ? reject(err) : resolve()));
+      });
       return;
     }
     const safeMessage = String(processedMessage).replace(/\\/g, '\\\\').replace(/"/g, '\\"');

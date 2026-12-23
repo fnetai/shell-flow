@@ -1,5 +1,7 @@
 // Import core modules
-import { ProcessManager, Run, Scope, childEnv, isScopeCancel, leave } from './core/index.js';
+import { ProcessManager, Run, Scope, StepFormError, childEnv, isScopeCancel, leave } from './core/index.js';
+
+const IDENT_KEY_RE = /^[A-Za-z_][A-Za-z0-9_-]*$/;
 
 const KNOWN_STEP_KEYS = new Set([
   'command', 'steps', 'parallel', 'fork', 'env', 'wdir', 'onError',
@@ -403,7 +405,7 @@ export default async function ({
   processManager.registerScope(rootScope);
 
   const runner = {
-    async processCommands(commands, onError, env, wdir, captureName, captureRoot, retryConfig = globalRetryConfig, loopContext = {}, scope = rootScope) {
+    async processCommands(commands, onError, env, wdir, captureName, captureRoot, retryConfig = globalRetryConfig, loopContext = {}, scope = rootScope, listLabel = 'commands') {
       const capture = captureName ? { items: [] } : undefined;
 
       // Merge loop variables (if any) into the shared context for this invocation
@@ -411,7 +413,8 @@ export default async function ({
         ? { ...fullContext, ...loopContext }
         : fullContext;
 
-      for (let cmd of commands) {
+      for (let idx = 0; idx < commands.length; idx++) {
+        let cmd = commands[idx];
         scope.throwIfCancelled();
         if (run.isHeld) await run.mayGoOn();
         scope.throwIfCancelled();
@@ -447,7 +450,7 @@ export default async function ({
                   expressionCaptureName = parsed.statement.substring(0, colonIndex).trim();
                   currentExpression = parsed.statement.substring(colonIndex + 2).trim();
                 } else {
-                  throw new Error(`Invalid capture expression format. Expected: capture::<name>::<command>`);
+                  throw new StepFormError(`Invalid capture expression format. Expected: capture::<name>::<command>`);
                 }
               }
               else if (parsed.processor === 'retry') {
@@ -466,10 +469,10 @@ export default async function ({
                       codes: [1]
                     });
                   } else {
-                    throw new Error(`Invalid retry attempts: ${attempts}. Must be a positive integer.`);
+                    throw new StepFormError(`Invalid retry attempts: ${attempts}. Must be a positive integer.`);
                   }
                 } else {
-                  throw new Error(`Invalid retry expression format. Expected: retry::<attempts>::<command>`);
+                  throw new StepFormError(`Invalid retry expression format. Expected: retry::<attempts>::<command>`);
                 }
               }
               else {
@@ -511,9 +514,15 @@ export default async function ({
             }
           } else if (cmd && typeof cmd === 'object') {
             const keys = Object.keys(cmd);
+            let warnedMap = false;
             for (const k of keys) {
               if (!KNOWN_STEP_KEYS.has(k) && !k.includes('::')) {
-                console.warn(`Warning: Unknown step key "${k}" is ignored.`);
+                if (IDENT_KEY_RE.test(k)) {
+                  console.warn(`Warning: Unknown step key "${k}" is ignored.`);
+                } else if (!warnedMap) {
+                  warnedMap = true;
+                  console.warn(`Warning: step ${idx + 1} of ${listLabel} is a map, not a command, and is ignored. A command that contains ": " must be quoted.`);
+                }
               }
             }
 
@@ -545,14 +554,14 @@ export default async function ({
                   if (Number.isInteger(attempts) && attempts > 0) {
                     expressionRetryConfig = normalizeRetryConfig({ attempts, delay: 1000, factor: 2, maxDelay: 30000, codes: [1] });
                   } else {
-                    throw new Error(`Invalid retry attempts: ${attempts}. Must be a positive integer.`);
+                    throw new StepFormError(`Invalid retry attempts: ${attempts}. Must be a positive integer.`);
                   }
                   break;
                 } else if (parsed.processor === 'each') {
                   // Format: each::<itemName>::<arrayPath>
                   const colonIndex = parsed.statement.indexOf('::');
                   if (colonIndex === -1) {
-                    throw new Error(`Invalid each expression format. Expected: each::<itemName>::<arrayPath>`);
+                    throw new StepFormError(`Invalid each expression format. Expected: each::<itemName>::<arrayPath>`);
                   }
                   const itemName = parsed.statement.substring(0, colonIndex).trim();
                   const arrayPath = parsed.statement.substring(colonIndex + 2).trim();
@@ -682,7 +691,7 @@ export default async function ({
 
             if ('exit' in cmd) {
               if (keys.length !== 1) {
-                throw new Error('Exit command object must contain only the "exit" key');
+                throw new StepFormError('Exit command object must contain only the "exit" key');
               }
               const exitCode = Number(cmd.exit); // Already processed by template above
               if (Number.isInteger(exitCode) && exitCode >= 0 && exitCode <= 127) {
@@ -691,16 +700,16 @@ export default async function ({
                 // end-tree (e.g. pipeline:, call: bin:) sees shared.exiting.
                 await leave(exitCode);
               } else {
-                throw new Error(`Invalid exit code: ${exitCode}. Must be integer between 0 and 127.`);
+                throw new StepFormError(`Invalid exit code: ${exitCode}. Must be integer between 0 and 127.`);
               }
             } else if ('sleep' in cmd) {
               if (keys.length !== 1) {
-                throw new Error('Sleep command object must contain only the "sleep" key');
+                throw new StepFormError('Sleep command object must contain only the "sleep" key');
               }
               await executeSleep(cmd.sleep, env, wdir, context, run, scope);
             } else if ('echo' in cmd) {
               if (keys.length !== 1) {
-                throw new Error('Echo command object must contain only the "echo" key');
+                throw new StepFormError('Echo command object must contain only the "echo" key');
               }
               await executeEcho(cmd.echo, env, wdir, context, run, scope);
             } else if ('filemap' in cmd) {
@@ -715,7 +724,7 @@ export default async function ({
                   if (cmd.useScript) {
                     await executeStepsWithScript(cmd.steps, cmd.env || env, cmd.wdir || wdir, cmd.captureName, captureRoot, run, activeScope);
                   } else {
-                    await this.processCommands(cmd.steps, cmd.onError || onError, cmd.env || env, cmd.wdir || wdir, cmd.captureName, captureRoot, cmdRetryConfig, loopContext, activeScope);
+                    await this.processCommands(cmd.steps, cmd.onError || onError, cmd.env || env, cmd.wdir || wdir, cmd.captureName, captureRoot, cmdRetryConfig, loopContext, activeScope, 'steps');
                   }
                 };
                 if (cmdRetryConfig) {
@@ -788,6 +797,11 @@ export default async function ({
           // Told to end or cancelled by enclosing scope: NOT a command error.
           if (run.isOver || scope.isCancelled || isScopeCancel(error)) throw error;
 
+          // Step-form mistakes (never carrying command output or parsed data) are always printed.
+          if (error instanceof StepFormError) {
+            console.error(error.message);
+          }
+
           // Collect error information
           const lastError = { message: error.message, command: error.command, code: error.code, onError };
           captureRoot.error = lastError;
@@ -824,7 +838,7 @@ export default async function ({
     async handleParallel(parallelCommands, onError, env, wdir, captureRoot, retryConfig, loopContext = {}, parentScope = rootScope) {
       const branches = parallelCommands.map((cmd) => {
         const branchScope = parentScope.child();
-        const task = this.processCommands([cmd], onError, env, wdir, undefined, captureRoot, retryConfig, loopContext, branchScope)
+        const task = this.processCommands([cmd], onError, env, wdir, undefined, captureRoot, retryConfig, loopContext, branchScope, 'parallel')
           .finally(() => branchScope.release());
         return task;
       });
@@ -842,7 +856,7 @@ export default async function ({
       // Don't await the promises, just start them and continue; keep scope attached until each fork settles.
       commands.forEach(cmd => {
         scope.enterFork();
-        this.processCommands([cmd], onError, env, wdir, undefined, captureRoot, retryConfig, loopContext, scope)
+        this.processCommands([cmd], onError, env, wdir, undefined, captureRoot, retryConfig, loopContext, scope, 'fork')
           .catch(_error => {
             // console.error(`Fork error (log): ${_error}`);
           })
