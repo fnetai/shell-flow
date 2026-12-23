@@ -70,6 +70,13 @@ These steps are written as an object with one key.
 
 `echo "text"` as a plain command works too; the object form saves the shell quoting.
 
+On POSIX, `pause:` expands shell variables in the text, leaves `Ctrl+C` as `SIGINT`, and keeps
+any remaining piped input for later steps. If input closes before Enter is pressed, `pause:`
+fails with `Pause operation failed: the input ended before Enter was pressed` (handled through
+`onError`). On Windows, `pause:` uses `node:readline` with `terminal: false` so `Ctrl+C` stays
+a console event; typed-ahead or piped lines after the first `pause:` are consumed by the first
+reader and lost for a second `pause:` or later command.
+
 ## Ask the user
 
 ```yaml

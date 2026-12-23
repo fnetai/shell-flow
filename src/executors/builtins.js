@@ -111,23 +111,36 @@ export async function executeFilemap(config, _env, wdir, context, scope = null) 
 
 async function pauseWithReadline(msg, scope) {
   const rlModule = await import('node:readline');
-  const rl = rlModule.createInterface({ input: process.stdin, output: process.stdout });
+  const rl = rlModule.createInterface({
+    input: process.stdin,
+    output: process.stdout,
+    terminal: false,
+  });
   await new Promise((resolve, reject) => {
-    const onAbort = () => {
-      rl.close();
-      reject(scope.reason);
-    };
-    scope?.signal?.addEventListener('abort', onAbort, { once: true });
-    rl.question(`${msg}\n`, () => {
+    let settled = false;
+    const done = (fn, arg) => {
+      if (settled) return;
+      settled = true;
       scope?.signal?.removeEventListener('abort', onAbort);
+      rl.removeListener('close', onClose);
       rl.close();
-      resolve();
-    });
+      fn(arg);
+    };
+    const onAbort = () => done(reject, scope.reason);
+    const onClose = () => done(reject, new Error('the input ended before Enter was pressed'));
+    scope?.signal?.addEventListener('abort', onAbort, { once: true });
+    rl.once('close', onClose);
+    rl.question(`${msg}\n`, () => done(resolve));
   });
 }
 
 /**
- * Pauses execution and waits for the user to press Enter using cancellable readline on all platforms.
+ * Pauses execution and waits for the user to press Enter.
+ * - POSIX: runs `echo "..." && read REPLY` in the shell (preserves `$VAR` expansion,
+ *   leaves the terminal in cooked mode so Ctrl+C sends SIGINT, and leaves remaining
+ *   stdin lines for later steps). Never falls back to readline on EOF.
+ * - Windows: uses cancellable readline with `terminal: false` so Ctrl+C stays a
+ *   console event, and fails cleanly when input closes before Enter.
  */
 export async function executePause(message, env, wdir, context, run = null, scope = null) {
   try {
@@ -141,7 +154,20 @@ export async function executePause(message, env, wdir, context, run = null, scop
     }
 
     const msg = displayMessage || 'Press Enter to continue...';
-    await pauseWithReadline(msg, scope);
+    if (process.platform === 'win32') {
+      await pauseWithReadline(msg, scope);
+      return;
+    }
+
+    const safeMsg = String(msg).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+    const command = `echo "${safeMsg}" && read REPLY`;
+
+    try {
+      await runAlone(command, env, wdir, run, scope);
+    } catch (err) {
+      if (scope?.isCancelled || isScopeCancel(err)) throw err;
+      throw new Error('the input ended before Enter was pressed');
+    }
   } catch (error) {
     if (scope?.isCancelled || isScopeCancel(error)) throw error;
     throw new ShellError(`Pause operation failed: ${error.message}`, 'pause', 1);
