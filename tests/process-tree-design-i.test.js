@@ -1,6 +1,6 @@
 // Design I proof tests for @fnet/shell-flow (fnetai/cli#531).
 // Written alongside the implementation; run ONCE after maintainer review.
-import { describe, test, expect, afterAll, afterEach } from 'bun:test';
+import { describe, test, expect, afterAll, beforeEach, afterEach } from 'bun:test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -13,8 +13,14 @@ const alive = (pid) => {
   try { process.kill(pid, 0); return true; } catch { return false; }
 };
 
+let savedExitCode = 0;
+beforeEach(() => {
+  savedExitCode = process.exitCode ?? 0;
+  process.exitCode = 0;
+});
+
 afterEach(() => {
-  process.exitCode = undefined;
+  process.exitCode = savedExitCode;
 });
 
 afterAll(() => {
@@ -44,7 +50,7 @@ describe('Design I — Group Scope & Timeouts (G6, G8, G10)', () => {
           {
             timeout: 0.5,
             steps: [
-              `sleep 25 & echo $! > "${orphanFile}"`,
+              `sleep 25 & echo $! > "${orphanFile}"; sleep 0.2`,
               'sleep 25',
               `echo reached > "${nextFile}"`,
             ],
