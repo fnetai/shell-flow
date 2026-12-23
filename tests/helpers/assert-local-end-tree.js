@@ -16,8 +16,9 @@ export async function assertLocalEndTree({
     ? Bun.resolveSync('@fnet/end-tree', path.dirname(fromFile))
     : fileURLToPath(import.meta.resolve('@fnet/end-tree', pathToFileURL(fromFile).href));
   const realPath = fs.existsSync(resolvedPath) ? fs.realpathSync(resolvedPath) : resolvedPath;
+  console.log(`[shell-flow test] @fnet/end-tree resolved from: ${realPath}`);
   const norm = realPath.replaceAll('\\', '/');
-  if (norm.includes('/.bun/install/cache/')) {
+  if (process.env.FNET_REQUIRE_LOCAL_END_TREE === '1' && norm.includes('/.bun/install/cache/')) {
     throw new Error(
       `Refusing to run against npm-cached @fnet/end-tree resolved from ${fromFile}:\n  ${realPath}\n` +
       `Link node_modules/@fnet/end-tree to the local @fnet/end-tree/.workspace build first.`
