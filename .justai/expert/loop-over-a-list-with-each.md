@@ -86,6 +86,11 @@ with `steps:`, because it reads a value from `$`.
 - An empty list runs nothing and is not an error.
 - The body may contain any step, including built-in operations and `capture::`.
 - Templates in the body are filled in for each item.
+- Since `0.8.0`, loops inside `steps:`, `parallel:`, and another `each::` keep all outer loop
+  variables and any outer object's `context:` (in `0.7.0` and older, those nested loops came
+  out empty).
+- Use `{{it!}}` for a required template variable: if the variable is missing, the step fails
+  with `Required template variable not found: it` (printed even under `onError: stop`).
 
 ## Related
 

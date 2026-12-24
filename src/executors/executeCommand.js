@@ -9,23 +9,45 @@ import { ShellError, childEnv } from '../core/index.js';
  * @param {Object} env - Environment variables for the command.
  * @param {string} wdir - Working directory for the command.
  * @param {Object} [captureParent] - Where to keep the output instead of showing it.
- * @param {import('../core/Run.js').Run} run - The run it belongs to.
+ * @param {import('../core/Run.js').default} run - The run it belongs to.
+ * @param {import('../core/Scope.js').default} [scope] - Active group cancellation scope.
  * @returns {Promise<void>} Resolves when the command completes.
  */
-export default async function executeCommand(command, env, wdir, captureParent, run) {
+export default async function executeCommand(command, env, wdir, captureParent, run, scope = null) {
+  scope?.throwIfCancelled();
   if (run.isHeld) await run.mayGoOn();
+  scope?.throwIfCancelled();
   return new Promise((resolve, reject) => {
+    let settled = false;
+    const settleReject = (err) => {
+      if (settled) return;
+      settled = true;
+      reject(err);
+    };
+    const settleResolve = () => {
+      if (settled) return;
+      settled = true;
+      resolve();
+    };
+
     const pcs = spawn(command, {
       shell: true,
       stdio: captureParent ? 'pipe' : 'inherit',
-      env: childEnv(env),
+      env: scope ? scope.env(env) : childEnv(env),
       cwd: wdir ? path.resolve(wdir) : process.cwd(),
       detached: false
     });
 
-    run.track(pcs);
-    let capture;
+    if (scope) {
+      if (!scope.track(pcs, { ours: true })) {
+        settleReject(scope.reason);
+        return;
+      }
+    } else {
+      run.track(pcs);
+    }
 
+    let capture;
     if (captureParent) {
       capture = { stdout: '', stderr: '' };
 
@@ -38,11 +60,28 @@ export default async function executeCommand(command, env, wdir, captureParent, 
       });
     }
 
+    // If cancelled (e.g. timeout or dispose()) and a setsid survivor holds stdout/stderr open,
+    // 'close' will never fire — settle cleanly on 'exit' without hanging.
+    pcs.on('exit', () => {
+      if (scope?.isCancelled) {
+        settleReject(scope.reason);
+      }
+    });
+
     pcs.on('close', async (code, signal) => {
+      if (settled) return;
+      if (scope?.isCancelled) {
+        settleReject(scope.reason);
+        return;
+      }
       try {
         await run.mayGoOn({ code, signal });
       } catch (error) {
-        reject(error);
+        settleReject(error);
+        return;
+      }
+      if (scope?.isCancelled) {
+        settleReject(scope.reason);
         return;
       }
       if (capture) {
@@ -51,15 +90,18 @@ export default async function executeCommand(command, env, wdir, captureParent, 
       }
 
       if (code === 0) {
-        resolve();
+        settleResolve();
       } else {
-        reject(new ShellError('Process finished with error.', command, code));
+        settleReject(new ShellError('Process finished with error.', command, code));
       }
     });
 
     pcs.on('error', (error) => {
-      reject(new ShellError(error.message, command));
+      if (scope?.isCancelled) {
+        settleReject(scope.reason);
+        return;
+      }
+      settleReject(new ShellError(error.message, command));
     });
   });
 }
-

@@ -7,3 +7,4 @@
 .vscode
 __pycache__
 .claude/settings.json
+node_modules

@@ -123,6 +123,8 @@ and call it with `frun`; see `what-happens-when-a-step-fails.md`.
 - A failure in `parallel:` makes `frun` end with that command's exit code. The other commands
   of the block finish first, and steps after the block still run.
 - A failure inside `fork:` does not stop the steps that follow.
+- Setting `timeout:` on a nested `fork:` block emits a warning because `fork:` does not wait. A nested
+  `fork:` inside a timed `steps:` block stops with that block if the block times out.
 - On Ctrl+C, and when the run is over, everything it started ends, and is killed if it has not
   ended after five seconds: `what-happens-to-the-programs-of-a-run-when-it-ends.md`.
 

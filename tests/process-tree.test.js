@@ -5,8 +5,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
+import { assertLocalEndTree } from './helpers/assert-local-end-tree.js';
 
 const SHELL_FLOW = path.resolve(import.meta.dir, '..', 'src', 'index.js');
+await assertLocalEndTree({ fromFile: SHELL_FLOW });
 const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'shell-flow-end-')));
 const started = new Set();
 const alive = (pid) => {
@@ -203,9 +205,96 @@ describe.skipIf(process.platform === 'win32')('Ctrl+C', () => {
     return `"${process.execPath}" "${file}"`;
   };
 
-  test('is heard once: a program that ends in order on SIGINT is not told again before half of its time', async () => {
+  const HAS_PYTHON3 = spawnSync('python3', ['--version'], { stdio: 'ignore', timeout: 20_000 }).status === 0;
+
+  async function endsInPty(script, programs, { sendSigtermAfterMs = null } = {}) {
+    const file = path.join(dir, `flow-pty-${++n}.mjs`);
+    const pidFile = path.join(dir, `flow-pty-${n}.pid`);
+    const rcFile = path.join(dir, `flow-pty-${n}.rc`);
+    const saidFile = /"([^"]*said-\d+)"/.exec(programs[0].command)[1];
+    fs.writeFileSync(
+      file,
+      `import fs from 'node:fs';\nfs.writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));\n${script}`
+    );
+    const python = `
+import errno, fcntl, os, pty, select, shlex, signal, subprocess, sys, time
+exe, script_path, pid_file, ready_file, rc_file, sigterm_ms = sys.argv[1:7]
+sigterm_ms = int(sigterm_ms)
+master, slave = pty.openpty()
+env = dict(os.environ)
+env["PS1"] = "__READY__\\n"
+env["HISTFILE"] = "/dev/null"
+proc = subprocess.Popen(["bash", "--norc", "--noprofile", "-i"], stdin=slave, stdout=slave, stderr=slave, env=env, start_new_session=True, close_fds=True)
+os.close(slave)
+fcntl.fcntl(master, fcntl.F_SETFL, fcntl.fcntl(master, fcntl.F_GETFL) | os.O_NONBLOCK)
+buf = b""
+def drain(dur=0.05):
+    global buf
+    end = time.monotonic() + dur
+    while time.monotonic() < end:
+        r, _, _ = select.select([master], [], [], 0.02)
+        if not r:
+            continue
+        try:
+            d = os.read(master, 65536)
+            if not d:
+                break
+            buf += d
+        except OSError as e:
+            if e.errno in (errno.EAGAIN, errno.EWOULDBLOCK):
+                continue
+            break
+t0 = time.monotonic()
+while b"__READY__" not in buf and time.monotonic() - t0 < 5.0:
+    drain(0.05)
+os.write(master, f"set -m; PROMPT_COMMAND='__rc=$?; if [ -f {shlex.quote(rc_file)}.go ]; then printf %d $__rc > {shlex.quote(rc_file)}; fi'\\n".encode())
+drain(0.15)
+os.write(master, f"touch {shlex.quote(rc_file)}.go; {shlex.quote(exe)} {shlex.quote(script_path)}\\n".encode())
+t_ready = time.monotonic()
+while not (os.path.exists(ready_file) and os.path.getsize(ready_file) > 0 and os.path.exists(pid_file)) and time.monotonic() - t_ready < 10.0:
+    drain(0.05)
+time.sleep(0.2)
+t_sig = time.monotonic()
+os.write(master, b"\\x03")
+if sigterm_ms >= 0:
+    time.sleep(sigterm_ms / 1000.0)
+    try:
+        os.kill(int(open(pid_file).read().strip()), signal.SIGTERM)
+    except OSError:
+        pass
+while not os.path.exists(rc_file) and time.monotonic() - t_sig < 10.0:
+    drain(0.05)
+elapsed = int((time.monotonic() - t_sig) * 1000)
+rc = int(open(rc_file).read().strip()) if os.path.exists(rc_file) else -1
+os.write(master, b"exit\\n")
+try:
+    proc.wait(timeout=2)
+except subprocess.TimeoutExpired:
+    proc.kill()
+os.close(master)
+print(f"{rc} {elapsed}")
+`;
+    const run = spawnSync(
+      'python3',
+      ['-c', python, process.execPath, file, pidFile, saidFile, rcFile, String(sendSigtermAfterMs ?? -1)],
+      { encoding: 'utf8', timeout: 30_000 }
+    );
+    expect(run.status, run.stderr || run.stdout).toBe(0);
+    const [rcStr, msStr] = run.stdout.trim().split(/\s+/);
+    const code = Number(rcStr);
+    const by = code === 130 ? 'SIGINT' : code;
+    const ms = Number(msStr);
+    for (const one of programs) {
+      const pid = one.pid();
+      if (pid > 1) started.add(pid);
+    }
+    await Bun.sleep(150);
+    return { code, by, ms, left: programs.filter((one) => alive(one.pid())).length };
+  }
+
+  test.skipIf(!HAS_PYTHON3)('is heard once: a program that ends in order on SIGINT is not told again before half of its time', async () => {
     const one = program(2000);
-    const { by, left } = await ends(runs({ commands: [inAShell(one.command)] }), [one], killGroup('SIGINT'));
+    const { by, left } = await endsInPty(runs({ commands: [inAShell(one.command)] }), [one]);
     expect({ by, left, heard: one.heard() }).toEqual({ by: 'SIGINT', left: 0, heard: ['INT', 'tidy'] });
   }, 30_000);
 
@@ -220,7 +309,7 @@ describe.skipIf(process.platform === 'win32')('Ctrl+C', () => {
     }, 30_000);
   }
 
-  test('a second one after half a second ends everything now, a faster one does not', async () => {
+  test.skipIf(!HAS_PYTHON3)('a second one after half a second ends everything now, a faster one does not', async () => {
     const [one, two] = [program('ignores'), program(700)];
     const now = await ends(runs({ commands: [inAShell(one.command)] }), [one], async (child) => {
       child.kill('SIGINT');
@@ -229,15 +318,29 @@ describe.skipIf(process.platform === 'win32')('Ctrl+C', () => {
     });
     expect({ by: now.by, left: now.left }).toEqual({ by: 'SIGINT', left: 0 });
     expect(now.ms).toBeLessThan(2000);
-    const same = await ends(runs({ commands: [inAShell(two.command)] }), [two], async (child) => {
-      killGroup('SIGINT')(child);
-      await Bun.sleep(50);
-      child.kill('SIGTERM'); // as the run above it does
-    });
+    const same = await endsInPty(runs({ commands: [inAShell(two.command)] }), [two], { sendSigtermAfterMs: 50 });
     expect({ by: same.by, left: same.left, heard: two.heard() }).toEqual({ by: 'SIGINT', left: 0, heard: ['INT', 'tidy'] });
   }, 30_000);
 
-  const HAS_PYTHON3 = spawnSync('python3', ['--version'], { stdio: 'ignore', timeout: 20_000 }).status === 0;
+  test('without a terminal, group SIGINT on a 700 ms child hits documented limit: INT then TERM, nothing left, exit 130', async () => {
+    const one = program(700);
+    const file = path.join(dir, `flow-nottysig-${++n}.mjs`);
+    const rcFile = path.join(dir, `flow-nottysig-${n}.rc`);
+    fs.writeFileSync(file, runs({ commands: [inAShell(one.command)] }));
+    const child = spawn('/bin/sh', ['-c', `trap '' INT; "${process.execPath}" "${file}"; echo $? > "${rcFile}"`], { stdio: 'ignore', detached: true });
+    const over = new Promise((resolve) => child.once('exit', (code, signal) => resolve({ code, signal })));
+    await one.up();
+    process.kill(-child.pid, 'SIGINT');
+    await over;
+    await Bun.sleep(150);
+    const code = Number(fs.readFileSync(rcFile, 'utf8').trim());
+    expect({ code, left: alive(one.pid()) ? 1 : 0, heard: one.heard() }).toEqual({
+      code: 130,
+      left: 0,
+      heard: ['INT', 'TERM'],
+    });
+  }, 30_000);
+
   test.skipIf(!HAS_PYTHON3)('in a terminal, a program that a command put into the background ends too', async () => {
     const one = program('ignores');
     const file = path.join(dir, 'terminal.mjs');

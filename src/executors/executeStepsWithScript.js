@@ -14,10 +14,12 @@ import { ShellError, atEnd, childEnv } from '../core/index.js';
  * @param {string} wdir - Working directory for the commands.
  * @param {string} [captureName] - Name to capture command output.
  * @param {Object} captureRoot - Root object to store captured output.
- * @param {import('../core/Run.js').Run} run - The run it belongs to.
+ * @param {import('../core/Run.js').default} run - The run it belongs to.
+ * @param {import('../core/Scope.js').default} [scope] - Active group cancellation scope.
  * @returns {Promise<void>} Resolves when all commands complete.
  */
-export default async function executeStepsWithScript(steps, env, wdir, captureName, captureRoot, run) {
+export default async function executeStepsWithScript(steps, env, wdir, captureName, captureRoot, run, scope = null) {
+  scope?.throwIfCancelled();
   const { nanoid } = await import('nanoid');
   const cwd = wdir ? path.resolve(wdir) : process.cwd();
   const tmpFileName = path.join(tmpdir(), `${nanoid()}`);
@@ -27,73 +29,90 @@ export default async function executeStepsWithScript(steps, env, wdir, captureNa
   const scriptPath = `${tmpFileName}${scriptExtension}`;
   const interpreter = isWindows ? 'cmd.exe' : 'sh';
 
-  // Collect script content for steps
-  let scriptContent = '';
-
-  // Add shebang line based on the platform
-  if (!isWindows) {
-    scriptContent += '#!/bin/sh\n\n';
-  }
+  let scriptContent = isWindows ? '@echo off\r\n' : '#!/bin/sh\n\n';
 
   for (const step of steps) {
     if (typeof step === 'string') {
-      // Simple shell command, append to the script content
       scriptContent += isWindows ? `${step} && ` : `${step}\n`;
     } else if (step.parallel) {
-      // Handle parallel commands in the script
       const parallelCommands = step.parallel.map((cmd) => {
         if (typeof cmd === 'string') {
-          return `${cmd} &`; // Add `&` for background execution
+          return `${cmd} &`;
         } else {
           throw new Error('Nested groups are not supported inside parallel in script mode.');
         }
       });
       scriptContent += parallelCommands.join(' ') + (isWindows ? '' : '\nwait\n');
     } else if (step.fork) {
-      // Handle fork commands in the script (background processes)
       const forkCommands = step.fork.map((cmd) => {
         if (typeof cmd === 'string') {
-          return `${cmd} &`; // Run command as a background process
+          return `${cmd} &`;
         } else {
           throw new Error('Nested groups are not supported inside fork in script mode.');
         }
       });
       scriptContent += forkCommands.join(' ') + (isWindows ? '' : '\n');
     } else if (step.steps) {
-      // Nested steps: Process them directly (not inside the script)
       throw new Error('Nested steps are not supported in script mode. Use useScript: false for nested steps.');
     } else {
       throw new Error('Invalid command structure in steps.');
     }
   }
 
-  // Trim trailing "&& " for Windows
   if (isWindows) {
     scriptContent = scriptContent.trimEnd().replace(/&&$/, '');
   }
 
   let forget = () => {};
   try {
-    // Write the script to a temporary file
     await writeFile(scriptPath, scriptContent, { mode: 0o755, encoding: 'utf8' });
     // Told to end while the script runs, the program does not come back here.
     forget = atEnd(() => { try { unlinkSync(scriptPath); } catch { /* it is gone */ } });
 
-    // Execute the script
+    scope?.throwIfCancelled();
     await run.mayGoOn();
-    await new Promise((resolve, reject) => {
-      const pcs = spawn(interpreter, [scriptPath], {
-        shell: true,
-        stdio: captureName ? 'pipe' : 'inherit',
-        env: childEnv(env),
-        cwd,
-        detached: false,
-      });
+    scope?.throwIfCancelled();
 
-      run.track(pcs);
+    await new Promise((resolve, reject) => {
+      let settled = false;
+      const settleReject = (err) => {
+        if (settled) return;
+        settled = true;
+        reject(err);
+      };
+      const settleResolve = () => {
+        if (settled) return;
+        settled = true;
+        resolve();
+      };
+
+      const pcs = isWindows
+        ? spawn(process.env.COMSPEC || 'cmd.exe', ['/d', '/s', '/c', `""${scriptPath}""`], {
+            shell: false,
+            windowsVerbatimArguments: true,
+            stdio: captureName ? 'pipe' : 'inherit',
+            env: scope ? scope.env(env) : childEnv(env),
+            cwd,
+            detached: false,
+          })
+        : spawn(interpreter, [scriptPath], {
+            shell: false,
+            stdio: captureName ? 'pipe' : 'inherit',
+            env: scope ? scope.env(env) : childEnv(env),
+            cwd,
+            detached: false,
+          });
+
+      if (scope) {
+        if (!scope.track(pcs, { ours: true })) {
+          settleReject(scope.reason);
+          return;
+        }
+      } else {
+        run.track(pcs);
+      }
 
       let capture;
-
       if (captureName) {
         capture = { stdout: '', stderr: '' };
 
@@ -106,11 +125,26 @@ export default async function executeStepsWithScript(steps, env, wdir, captureNa
         });
       }
 
+      pcs.on('exit', () => {
+        if (scope?.isCancelled) {
+          settleReject(scope.reason);
+        }
+      });
+
       pcs.on('close', async (code, signal) => {
+        if (settled) return;
+        if (scope?.isCancelled) {
+          settleReject(scope.reason);
+          return;
+        }
         try {
           await run.mayGoOn({ code, signal });
         } catch (error) {
-          reject(error);
+          settleReject(error);
+          return;
+        }
+        if (scope?.isCancelled) {
+          settleReject(scope.reason);
           return;
         }
         if (captureName) {
@@ -119,23 +153,22 @@ export default async function executeStepsWithScript(steps, env, wdir, captureNa
         }
 
         if (code === 0) {
-          resolve();
+          settleResolve();
         } else {
-          reject(new ShellError('Script process finished with error.', scriptPath, code));
+          settleReject(new ShellError('Script process finished with error.', scriptPath, code));
         }
       });
 
       pcs.on('error', (error) => {
-        reject(new ShellError(error.message, scriptPath));
+        if (scope?.isCancelled) {
+          settleReject(scope.reason);
+          return;
+        }
+        settleReject(new ShellError(error.message, scriptPath));
       });
     });
   } finally {
     forget();
-    // Clean up the temporary file
-    await unlink(scriptPath).catch((_err) =>
-    // console.error(`Failed to delete temp script: ${scriptPath}`, _err)
-    { }
-    );
+    await unlink(scriptPath).catch(() => {});
   }
 }
-

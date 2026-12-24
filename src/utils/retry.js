@@ -1,3 +1,21 @@
+import { isScopeCancel } from '../core/index.js';
+
+function abortableSleep(ms, signal) {
+  if (!signal) return new Promise((resolve) => setTimeout(resolve, ms));
+  if (signal.aborted) return Promise.reject(signal.reason);
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal.reason);
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
 /**
  * Utility function to handle retries with exponential backoff
  * @param {Function} fn - The function to retry
@@ -7,9 +25,11 @@
  * @param {number} [options.factor=2] - Exponential backoff factor
  * @param {number} [options.maxDelay=30000] - Maximum delay between retries in milliseconds
  * @param {number[]} [options.codes=[1]] - Exit codes to retry on
+ * @param {import('../core/Scope.js').default} [scope] - Optional cancellation scope
+ * @param {import('../core/Run.js').default} [run] - Optional run object
  * @returns {Promise<any>} - Result of the function
  */
-export async function withRetry(fn, options = {}) {
+export async function withRetry(fn, options = {}, scope = null, run = null) {
   const {
     attempts = 3,
     delay = 1000,
@@ -22,10 +42,17 @@ export async function withRetry(fn, options = {}) {
   let currentDelay = delay;
 
   for (let attempt = 1; attempt <= attempts; attempt++) {
+    scope?.throwIfCancelled();
+    if (run?.isHeld) await run.mayGoOn();
     try {
       return await fn();
     } catch (error) {
       lastError = error;
+
+      // Never retry a cancelled scope or an ending run.
+      if (scope?.isCancelled || run?.isHeld || isScopeCancel(error)) {
+        throw error;
+      }
 
       // Only retry if the error code is in the retry codes list
       if (!codes.includes(error.code)) {
@@ -37,17 +64,14 @@ export async function withRetry(fn, options = {}) {
         throw error;
       }
 
-      // console.log(`Command failed with code ${error.code}. Retrying (${attempt}/${attempts}) in ${currentDelay}ms...`);
-
-      // Wait before retrying
-      await new Promise(resolve => setTimeout(resolve, currentDelay));
+      // Wait before retrying (aborts immediately when scope cancels)
+      await abortableSleep(currentDelay, scope?.signal);
 
       // Calculate next delay with exponential backoff
       currentDelay = Math.min(currentDelay * factor, maxDelay);
     }
   }
 
-  // This should never happen, but just in case
   throw lastError;
 }
 
@@ -77,4 +101,3 @@ export function normalizeRetryConfig(retry) {
     codes: retry.codes || [1]
   };
 }
-

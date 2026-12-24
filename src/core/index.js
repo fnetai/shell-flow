@@ -3,7 +3,8 @@
 // `child_process` by `require` makes it say them. Without this line such a flow does not build at all (0.6.0).
 import 'tree-kill';
 
-export { atEnd, childEnv } from '@fnet/end-tree';
+export { atEnd, childEnv, leave } from '@fnet/end-tree';
 export { default as ProcessManager } from './ProcessManager.js';
 export { default as Run } from './Run.js';
-export { default as ShellError } from './ShellError.js';
+export { default as Scope, isScopeCancel, makeScopeCancel } from './Scope.js';
+export { default as ShellError, StepFormError } from './ShellError.js';
