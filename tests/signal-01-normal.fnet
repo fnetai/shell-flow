@@ -8,4 +8,4 @@ commands:
   steps:
     - echo: "=== Signal Test: Normal (Sequential) ==="
     - echo: "Starting server on port 4001 (with-signal-handling)..."
-    - tests/simple-server/.workspace/.bin/simple-server --mode with-signal-handling --port 4001
+    - tests/simple-server/.workspace/bun/.bin/simple-server --mode with-signal-handling --port 4001

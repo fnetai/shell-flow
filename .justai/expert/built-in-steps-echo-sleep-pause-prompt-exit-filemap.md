@@ -119,7 +119,7 @@ stopped first. Steps after it do not run. `exit` must be the only key of its obj
     target: ./.pack
     sources:
       - source: ./fnet/input.yaml
-      - source: ./.workspace/package.json
+      - source: ./.workspace/bun/package.json
 ```
 
 `filemap:` hands its object to the `@fnet/filemap` package, which collects the listed sources
