@@ -111,8 +111,8 @@ in Rust. When the time is up, the group stops cleanly and fails with exit code `
 
 - **Everything in the timed group is stopped before code `124` is returned.** No next command runs, no
   retry waits or fires, and leftovers of already-exited commands in the group (including macOS
-  `/bin/sleep` orphans) are ended in one `grace` period. *(Breaking change from `0.4.3`, where the
-  running command kept running.)*
+  `/bin/sleep` orphans) are ended in one `grace` period. *(Since `0.8.0`; up to `0.7.0` the
+  running command went on.)*
 - **Non-abortable exception — `filemap:`:** `@fnet/filemap` has no abort signal today, so a `filemap:`
   operation that is already running when a timeout expires is cut (the step still fails with `124` and
   runs no further command), though the in-process `filemap` work itself continues in the background.
