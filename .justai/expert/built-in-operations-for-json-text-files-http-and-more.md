@@ -72,7 +72,7 @@ queries:
 ```yaml
 commands:
   version:
-    - file::read::raw: ./.workspace/package.json
+    - file::read::raw: ./.workspace/bun/package.json
     - json::parse::pkg: "{{$.raw}}"
     - echo "built {{$.pkg.name}} {{$.pkg.version}}"
 ```
@@ -145,7 +145,7 @@ commands:
   smoke:
     - capture::out::fnode cli --name Ada
     - assert::contains::greets: ["{{$.out.items.0.stdout}}", "hello Ada"]
-    - assert::exists::built: ./.workspace/dist/default/esm/index.js
+    - assert::exists::built: ./.workspace/bun/dist/default/esm/index.js
     - echo "smoke test passed"
 ```
 

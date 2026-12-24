@@ -144,11 +144,11 @@ prepare-simple-server:
   steps:
     - fnode build
     - fnode cli:compile
-    - ./.workspace/.bin/simple-server --help
+    - ./.workspace/bun/.bin/simple-server --help
 ```
 
 `tests/simple-server/` has its own `fnode.yaml` with an `input` schema. `wdir` runs the CLI
-there; `fnode cli:compile` turns its CLI into a single executable under `.workspace/.bin/`.
+there; `fnode cli:compile` turns its CLI into a single executable under `.workspace/bun/.bin/`.
 
 ## Publishing
 

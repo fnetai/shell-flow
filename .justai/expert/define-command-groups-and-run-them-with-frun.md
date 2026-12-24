@@ -153,7 +153,7 @@ commands:
   t::ci::publish:
     - fnode deploy
   t::darwin::open-dist:
-    - open .workspace/dist
+    - open .workspace/bun/dist
 ```
 
 `publish` exists only with `frun publish --ftag ci`. `open-dist` exists only on macOS; platform

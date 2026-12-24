@@ -33,7 +33,7 @@ commands:
     steps:
       - fnode build
       - fnode cli:compile
-      - ./.workspace/.bin/simple-server --help
+      - ./.workspace/bun/.bin/simple-server --help
 
   # === Test Categories ===
 
