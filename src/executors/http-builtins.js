@@ -1,5 +1,4 @@
 import { ShellError, isScopeCancel } from '../core/index.js';
-import { processTemplates } from '../utils/index.js';
 
 /**
  * Makes HTTP GET request and writes response to runtime context ($)
@@ -7,9 +6,8 @@ import { processTemplates } from '../utils/index.js';
 export async function executeHttpGet(config, contextName, context, runtimeContext, scope = null) {
   try {
     scope?.throwIfCancelled();
-    const processedConfig = processTemplates(config, context);
-    const url = typeof processedConfig === 'string' ? processedConfig : processedConfig.url;
-    const headers = typeof processedConfig === 'object' ? processedConfig.headers : undefined;
+    const url = typeof config === 'string' ? config : config.url;
+    const headers = typeof config === 'object' ? config.headers : undefined;
 
     if (!url) {
       throw new Error('GET requires: url');
@@ -41,8 +39,7 @@ export async function executeHttpGet(config, contextName, context, runtimeContex
 export async function executeHttpPost(config, contextName, context, runtimeContext, scope = null) {
   try {
     scope?.throwIfCancelled();
-    const processedConfig = processTemplates(config, context);
-    const { url, body, headers = {} } = processedConfig;
+    const { url, body, headers = {} } = config;
 
     if (!url) {
       throw new Error('POST requires: url');
@@ -78,8 +75,7 @@ export async function executeHttpPost(config, contextName, context, runtimeConte
 export async function executeHttpPut(config, contextName, context, runtimeContext, scope = null) {
   try {
     scope?.throwIfCancelled();
-    const processedConfig = processTemplates(config, context);
-    const { url, body, headers = {} } = processedConfig;
+    const { url, body, headers = {} } = config;
 
     if (!url) {
       throw new Error('PUT requires: url');
@@ -115,9 +111,8 @@ export async function executeHttpPut(config, contextName, context, runtimeContex
 export async function executeHttpDelete(config, contextName, context, runtimeContext, scope = null) {
   try {
     scope?.throwIfCancelled();
-    const processedConfig = processTemplates(config, context);
-    const url = typeof processedConfig === 'string' ? processedConfig : processedConfig.url;
-    const headers = typeof processedConfig === 'object' ? processedConfig.headers : undefined;
+    const url = typeof config === 'string' ? config : config.url;
+    const headers = typeof config === 'object' ? config.headers : undefined;
 
     if (!url) {
       throw new Error('DELETE requires: url');

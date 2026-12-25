@@ -1,5 +1,4 @@
 import { ShellError, deleteEnvValue, getEnvValue, hasEnvKey, mergeStepEnv, setEnvValue } from '../core/index.js';
-import { processTemplates } from '../utils/index.js';
 
 /**
  * Gets an environment variable and stores it in runtime context ($)
@@ -12,8 +11,7 @@ import { processTemplates } from '../utils/index.js';
  */
 export async function executeEnvGet(input, contextName, context, runtimeContext, envOverlay = null, stepEnv = null) {
   try {
-    const processedInput = processTemplates(input, context);
-    const varName = String(processedInput).trim();
+    const varName = String(input).trim();
     const envMap = envOverlay ? mergeStepEnv(envOverlay, stepEnv) : process.env;
     const value = getEnvValue(envMap, varName);
 
@@ -34,20 +32,18 @@ export async function executeEnvGet(input, contextName, context, runtimeContext,
  */
 export async function executeEnvSet(input, contextName, context, runtimeContext, envOverlay = null, stepEnv = null) {
   try {
-    const processedInput = processTemplates(input, context);
-
     let varName, value;
 
-    if (Array.isArray(processedInput)) {
-      if (processedInput.length !== 2) {
-        throw new Error(`Expected [name, value] array, got ${processedInput.length} elements`);
+    if (Array.isArray(input)) {
+      if (input.length !== 2) {
+        throw new Error(`Expected [name, value] array, got ${input.length} elements`);
       }
-      [varName, value] = processedInput;
-    } else if (typeof processedInput === 'object' && processedInput !== null) {
-      varName = processedInput.name;
-      value = processedInput.value;
+      [varName, value] = input;
+    } else if (typeof input === 'object' && input !== null) {
+      varName = input.name;
+      value = input.value;
     } else {
-      throw new Error(`Expected [name, value] array or {name, value} object. Got: ${typeof processedInput}`);
+      throw new Error(`Expected [name, value] array or {name, value} object. Got: ${typeof input}`);
     }
 
     const name = String(varName).trim();
@@ -76,8 +72,7 @@ export async function executeEnvSet(input, contextName, context, runtimeContext,
  */
 export async function executeEnvExists(input, contextName, context, runtimeContext, envOverlay = null, stepEnv = null) {
   try {
-    const processedInput = processTemplates(input, context);
-    const varName = String(processedInput).trim();
+    const varName = String(input).trim();
     const envMap = envOverlay ? mergeStepEnv(envOverlay, stepEnv) : process.env;
     const exists = hasEnvKey(envMap, varName);
 
@@ -98,8 +93,7 @@ export async function executeEnvExists(input, contextName, context, runtimeConte
  */
 export async function executeEnvList(input, contextName, context, runtimeContext, envOverlay = null, stepEnv = null) {
   try {
-    const processedInput = processTemplates(input, context);
-    const pattern = String(processedInput).trim();
+    const pattern = String(input).trim();
 
     // Convert simple glob pattern to regex (only supports * wildcard)
     const regexStr = '^' + pattern.replace(/\*/g, '.*') + '$';
@@ -130,8 +124,7 @@ export async function executeEnvList(input, contextName, context, runtimeContext
  */
 export async function executeEnvDelete(input, contextName, context, runtimeContext, envOverlay = null, stepEnv = null) {
   try {
-    const processedInput = processTemplates(input, context);
-    const varName = String(processedInput).trim();
+    const varName = String(input).trim();
     let existed;
 
     if (envOverlay) {

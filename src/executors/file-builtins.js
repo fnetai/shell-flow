@@ -1,5 +1,4 @@
 import { ShellError } from '../core/index.js';
-import { processTemplates } from '../utils/index.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
@@ -14,8 +13,7 @@ import path from 'node:path';
  */
 export async function executeFileRead(filePath, contextName, context, runtimeContext) {
   try {
-    const processedPath = processTemplates(filePath, context);
-    const resolvedPath = path.resolve(processedPath);
+    const resolvedPath = path.resolve(filePath);
     const content = await fs.readFile(resolvedPath, 'utf-8');
     runtimeContext[contextName] = content;
   } catch (error) {
@@ -28,8 +26,7 @@ export async function executeFileRead(filePath, contextName, context, runtimeCon
  */
 export async function executeFileWrite(config, contextName, context, runtimeContext) {
   try {
-    const processedConfig = processTemplates(config, context);
-    const { path: filePath, content } = processedConfig;
+    const { path: filePath, content } = config;
     
     if (!filePath || content === undefined) {
       throw new Error('Write requires: path, content');
@@ -48,8 +45,7 @@ export async function executeFileWrite(config, contextName, context, runtimeCont
  */
 export async function executeFileExists(filePath, contextName, context, runtimeContext) {
   try {
-    const processedPath = processTemplates(filePath, context);
-    const resolvedPath = path.resolve(processedPath);
+    const resolvedPath = path.resolve(filePath);
     
     try {
       await fs.access(resolvedPath);
@@ -67,8 +63,7 @@ export async function executeFileExists(filePath, contextName, context, runtimeC
  */
 export async function executeFileDelete(filePath, contextName, context, runtimeContext) {
   try {
-    const processedPath = processTemplates(filePath, context);
-    const resolvedPath = path.resolve(processedPath);
+    const resolvedPath = path.resolve(filePath);
     await fs.unlink(resolvedPath);
     runtimeContext[contextName] = { path: resolvedPath, deleted: true };
   } catch (error) {
@@ -81,8 +76,7 @@ export async function executeFileDelete(filePath, contextName, context, runtimeC
  */
 export async function executeFileCopy(config, contextName, context, runtimeContext) {
   try {
-    const processedConfig = processTemplates(config, context);
-    const { from, to } = processedConfig;
+    const { from, to } = config;
     
     if (!from || !to) {
       throw new Error('Copy requires: from, to');
@@ -102,8 +96,7 @@ export async function executeFileCopy(config, contextName, context, runtimeConte
  */
 export async function executeFileList(dirPath, contextName, context, runtimeContext) {
   try {
-    const processedPath = processTemplates(dirPath, context);
-    const resolvedPath = path.resolve(processedPath);
+    const resolvedPath = path.resolve(dirPath);
     const files = await fs.readdir(resolvedPath);
     runtimeContext[contextName] = files;
   } catch (error) {

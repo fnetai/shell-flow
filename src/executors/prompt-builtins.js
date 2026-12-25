@@ -1,6 +1,5 @@
 import { createInterface } from 'node:readline';
 import { ShellError, isScopeCancel } from '../core/index.js';
-import { processTemplates } from '../utils/index.js';
 
 function createRL() {
   return createInterface({ input: process.stdin, output: process.stdout });
@@ -31,18 +30,17 @@ function askQuestion(rl, prompt, transform, scope) {
 export async function executePromptConfirm(input, contextName, context, runtimeContext, scope = null) {
   try {
     scope?.throwIfCancelled();
-    const processedInput = processTemplates(input, context);
 
     let message;
     let defaultValue = null;
     let abort = false;
 
-    if (typeof processedInput === 'string') {
-      message = processedInput;
-    } else if (typeof processedInput === 'object' && processedInput !== null) {
-      message = processedInput.message || 'Confirm?';
-      defaultValue = processedInput.default;
-      abort = processedInput.abort === true;
+    if (typeof input === 'string') {
+      message = input;
+    } else if (typeof input === 'object' && input !== null) {
+      message = input.message || 'Confirm?';
+      defaultValue = input.default;
+      abort = input.abort === true;
     } else {
       message = 'Confirm?';
     }
@@ -79,16 +77,15 @@ export async function executePromptConfirm(input, contextName, context, runtimeC
 export async function executePromptText(input, contextName, context, runtimeContext, scope = null) {
   try {
     scope?.throwIfCancelled();
-    const processedInput = processTemplates(input, context);
 
     let message;
     let defaultValue = null;
 
-    if (typeof processedInput === 'string') {
-      message = processedInput;
-    } else if (typeof processedInput === 'object' && processedInput !== null) {
-      message = processedInput.message || 'Input:';
-      defaultValue = processedInput.default !== undefined ? String(processedInput.default) : null;
+    if (typeof input === 'string') {
+      message = input;
+    } else if (typeof input === 'object' && input !== null) {
+      message = input.message || 'Input:';
+      defaultValue = input.default !== undefined ? String(input.default) : null;
     } else {
       message = 'Input:';
     }

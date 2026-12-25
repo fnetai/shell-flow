@@ -86,7 +86,7 @@ function parseStatement(processor, statement) {
   };
 }
 
-async function dispatchBuiltin(processor, statement, input, originalInput, fullContext, runtimeContext, scope = null, envOverlay = null, stepEnv = null) {
+async function dispatchBuiltin(processor, statement, input, originalInput, fullContext, runtimeContext, scope = null, envOverlay = null, stepEnv = null, fromPipe = false) {
   // For prompt::, allow shorthand: prompt::<contextName> defaults to confirm operation
   let operation, contextName;
   if (processor === 'prompt' && !statement.includes('::')) {
@@ -96,8 +96,8 @@ async function dispatchBuiltin(processor, statement, input, originalInput, fullC
     ({ operation, contextName } = parseStatement(processor, statement));
   }
   switch (processor) {
-    case 'json': await dispatchJson(operation, contextName, input, originalInput, fullContext, runtimeContext); break;
-    case 'txt': await dispatchTxt(operation, contextName, input, originalInput, fullContext, runtimeContext); break;
+    case 'json': await dispatchJson(operation, contextName, input, originalInput, fullContext, runtimeContext, fromPipe); break;
+    case 'txt': await dispatchTxt(operation, contextName, input, originalInput, fullContext, runtimeContext, fromPipe); break;
     case 'file': await dispatchFile(operation, contextName, input, fullContext, runtimeContext); break;
     case 'http': await dispatchHttp(operation, contextName, input, fullContext, runtimeContext, scope); break;
     case 'encode': await dispatchEncode(operation, contextName, input, fullContext, runtimeContext); break;
@@ -110,16 +110,16 @@ async function dispatchBuiltin(processor, statement, input, originalInput, fullC
   }
 }
 
-async function dispatchJson(operation, contextName, input, originalInput, fullContext, runtimeContext) {
+async function dispatchJson(operation, contextName, input, originalInput, fullContext, runtimeContext, fromPipe = false) {
   switch (operation) {
     case 'parse': await executeJsonParse(input, contextName, fullContext, runtimeContext); break;
-    case 'stringify': await executeJsonStringify(originalInput, contextName, fullContext, runtimeContext); break;
+    case 'stringify': await executeJsonStringify(input, contextName, fullContext, runtimeContext, originalInput, fromPipe); break;
     case 'get': await executeJsonGet(input, contextName, fullContext, runtimeContext); break;
     default: throw new Error(`Unknown json operation: ${operation}. Supported: parse, stringify, get`);
   }
 }
 
-async function dispatchTxt(operation, contextName, input, originalInput, fullContext, runtimeContext) {
+async function dispatchTxt(operation, contextName, input, originalInput, fullContext, runtimeContext, fromPipe = false) {
   switch (operation) {
     case 'upper':
     case 'uppercase': await executeTxtUppercase(input, contextName, fullContext, runtimeContext); break;
@@ -128,7 +128,7 @@ async function dispatchTxt(operation, contextName, input, originalInput, fullCon
     case 'trim': await executeTxtTrim(input, contextName, fullContext, runtimeContext); break;
     case 'replace': await executeTxtReplace(input, contextName, fullContext, runtimeContext); break;
     case 'split': await executeTxtSplit(input, contextName, fullContext, runtimeContext); break;
-    case 'join': await executeTxtJoin(originalInput, contextName, fullContext, runtimeContext); break;
+    case 'join': await executeTxtJoin(input, contextName, fullContext, runtimeContext, originalInput, fromPipe); break;
     default: throw new Error(`Unknown txt operation: ${operation}. Supported: upper, lower, trim, replace, split, join`);
   }
 }
@@ -452,7 +452,7 @@ export default async function ({
   processManager.registerScope(rootScope);
 
   const runner = {
-    async processCommands(commands, onError, env, wdir, captureName, captureRoot, retryConfig = globalRetryConfig, loopContext = {}, scope = rootScope, listLabel = 'commands', stepEnv = null) {
+    async processCommands(commands, onError, env, wdir, captureName, captureRoot, retryConfig = globalRetryConfig, loopContext = {}, scope = rootScope, listLabel = 'commands', stepEnv = null, filled = false, rawCommands = null) {
       const capture = captureName ? { items: [] } : undefined;
 
       // Merge loop variables (if any) into the shared context for this invocation
@@ -466,12 +466,14 @@ export default async function ({
         if (run.isHeld) await run.mayGoOn();
         scope.throwIfCancelled();
         try {
-          // Store original command before template processing (needed for json::stringify)
-          const originalCmd = cmd;
+          // Store original command before template processing (needed for json::stringify / txt::join)
+          const originalCmd = rawCommands ? rawCommands[idx] : cmd;
 
-          // Process templates with current context (includes runtime $ context).
-          // `each::` bodies are kept raw at every depth by processTemplates.
-          cmd = processTemplates(cmd, effectiveContext);
+          // Process templates once with current context (includes runtime $ context).
+          // `each::` and `pipe::` bodies are kept raw at every depth by processTemplates.
+          if (!filled) {
+            cmd = processTemplates(cmd, effectiveContext);
+          }
           const cmdLoopContext = (cmd && typeof cmd === 'object' && cmd.context && typeof cmd.context === 'object')
             ? { ...loopContext, ...cmd.context }
             : loopContext;
@@ -653,8 +655,8 @@ export default async function ({
 
                   for (const pipeStep of pipeSteps) {
                     scope.throwIfCancelled();
-                    // Process templates for this step (includes current context)
-                    const processedStep = processTemplates(pipeStep, effectiveContext);
+                    // Already filled once when the command/block started; do not re-expand pipe steps.
+                    const processedStep = pipeStep;
 
                     if (typeof processedStep === 'string' && processedStep.includes('::')) {
                       // Check if it's a builtin expression
@@ -663,7 +665,7 @@ export default async function ({
                         // Builtin: use pipeValue as input (preserving null/undefined after first step)
                         const { operation, contextName } = parseStatement(parsedPipe.processor, parsedPipe.statement);
                         const builtinInput = hasPipeValue ? pipeValue : processedStep;
-                        await dispatchBuiltin(parsedPipe.processor, parsedPipe.statement, builtinInput, builtinInput, effectiveContext, runtimeContext, scope, envOverlay, stepEnv);
+                        await dispatchBuiltin(parsedPipe.processor, parsedPipe.statement, builtinInput, builtinInput, effectiveContext, runtimeContext, scope, envOverlay, stepEnv, hasPipeValue);
                         // Read back the result from runtimeContext
                         pipeValue = runtimeContext[contextName];
                         hasPipeValue = true;
@@ -728,8 +730,9 @@ export default async function ({
                 }
               } else if (typeof nestedCommand === 'object') {
                 // Nested expression object: { "retry::3": { "capture::logs": "command" } }
-                // Recursively process as a command
-                await this.processCommands([nestedCommand], onError, env, wdir, captureName, captureRoot, expressionRetryConfig || retryConfig, loopContext, scope, listLabel, stepEnv);
+                // Already filled once above; forward raw entry so json::stringify / txt::join still see {{$.path}}.
+                const rawNested = originalCmd && typeof originalCmd === 'object' ? originalCmd[expressionKey] : nestedCommand;
+                await this.processCommands([nestedCommand], onError, env, wdir, captureName, captureRoot, expressionRetryConfig || retryConfig, loopContext, scope, listLabel, stepEnv, true, [rawNested]);
               }
 
               continue; // Skip to next command
@@ -783,7 +786,8 @@ export default async function ({
                   if (cmd.useScript) {
                     await executeStepsWithScript(cmd.steps, mergeStepEnv(envOverlay, nextStepEnv), cmd.wdir || wdir, cmd.captureName, captureRoot, run, activeScope, deletedEnvKeys(envOverlay, nextStepEnv));
                   } else {
-                    await this.processCommands(cmd.steps, cmd.onError || onError, cmd.env || env, cmd.wdir || wdir, cmd.captureName, captureRoot, cmdRetryConfig, cmdLoopContext, activeScope, 'steps', nextStepEnv);
+                    const rawSteps = originalCmd && typeof originalCmd === 'object' && Array.isArray(originalCmd.steps) ? originalCmd.steps : null;
+                    await this.processCommands(cmd.steps, cmd.onError || onError, cmd.env || env, cmd.wdir || wdir, cmd.captureName, captureRoot, cmdRetryConfig, cmdLoopContext, activeScope, 'steps', nextStepEnv, true, rawSteps);
                   }
                 };
                 if (cmdRetryConfig) {
@@ -802,7 +806,8 @@ export default async function ({
               const nextStepEnv = cmd.env ? { ...(stepEnv || {}), ...cmd.env } : stepEnv;
               const runParallel = async (activeScope) => {
                 const executeParallel = async () => {
-                  await this.handleParallel(cmd.parallel, cmd.onError || onError, cmd.env || env, cmd.wdir || wdir, captureRoot, cmdRetryConfig, cmdLoopContext, activeScope, nextStepEnv);
+                  const rawPar = originalCmd && typeof originalCmd === 'object' && Array.isArray(originalCmd.parallel) ? originalCmd.parallel : null;
+                  await this.handleParallel(cmd.parallel, cmd.onError || onError, cmd.env || env, cmd.wdir || wdir, captureRoot, cmdRetryConfig, cmdLoopContext, activeScope, nextStepEnv, true, rawPar);
                 };
                 if (cmdRetryConfig) {
                   await withRetry(executeParallel, cmdRetryConfig, activeScope, run);
@@ -822,7 +827,8 @@ export default async function ({
                 console.warn(`Warning: timeout: ${cmd.timeout} on fork: has no effect because fork: does not wait.`);
               }
               const executeFork = async () => {
-                await this.handleFork(cmd.fork, cmd.onError || onError, cmd.env || env, cmd.wdir || wdir, captureRoot, cmdRetryConfig, cmdLoopContext, scope, nextStepEnv);
+                const rawFork = originalCmd && typeof originalCmd === 'object' ? originalCmd.fork : null;
+                await this.handleFork(cmd.fork, cmd.onError || onError, cmd.env || env, cmd.wdir || wdir, captureRoot, cmdRetryConfig, cmdLoopContext, scope, nextStepEnv, true, rawFork);
               };
 
               if (cmdRetryConfig) {
@@ -896,11 +902,12 @@ export default async function ({
       }
     },
 
-    async handleParallel(parallelCommands, onError, env, wdir, captureRoot, retryConfig, loopContext = {}, parentScope = rootScope, stepEnv = null) {
-      const branches = parallelCommands.map((cmd) => {
+    async handleParallel(parallelCommands, onError, env, wdir, captureRoot, retryConfig, loopContext = {}, parentScope = rootScope, stepEnv = null, filled = false, rawCommands = null) {
+      const branches = parallelCommands.map((cmd, i) => {
         const branchScope = parentScope.child();
         const branchStepEnv = stepEnv ? { ...stepEnv } : null;
-        const task = this.processCommands([cmd], onError, env, wdir, undefined, captureRoot, retryConfig, loopContext, branchScope, 'parallel', branchStepEnv)
+        const rawOne = Array.isArray(rawCommands) ? [rawCommands[i]] : null;
+        const task = this.processCommands([cmd], onError, env, wdir, undefined, captureRoot, retryConfig, loopContext, branchScope, 'parallel', branchStepEnv, filled, rawOne)
           .finally(() => branchScope.release());
         return task;
       });
@@ -911,15 +918,17 @@ export default async function ({
       }
     },
 
-    async handleFork(forkCommands, onError, env, wdir, captureRoot, retryConfig, loopContext = {}, scope = rootScope, stepEnv = null) {
+    async handleFork(forkCommands, onError, env, wdir, captureRoot, retryConfig, loopContext = {}, scope = rootScope, stepEnv = null, filled = false, rawCommands = null) {
       // Handle both string and array inputs
       const commands = typeof forkCommands === 'string' ? [forkCommands] : forkCommands;
+      const rawList = typeof rawCommands === 'string' ? [rawCommands] : (Array.isArray(rawCommands) ? rawCommands : null);
 
       // Don't await the promises, just start them and continue; keep scope attached until each fork settles.
-      commands.forEach(cmd => {
+      commands.forEach((cmd, i) => {
         const forkStepEnv = stepEnv ? { ...stepEnv } : null;
+        const rawOne = rawList ? [rawList[i]] : null;
         scope.enterFork();
-        this.processCommands([cmd], onError, env, wdir, undefined, captureRoot, retryConfig, loopContext, scope, 'fork', forkStepEnv)
+        this.processCommands([cmd], onError, env, wdir, undefined, captureRoot, retryConfig, loopContext, scope, 'fork', forkStepEnv, filled, rawOne)
           .catch(_error => {
             // console.error(`Fork error (log): ${_error}`);
           })
