@@ -518,3 +518,51 @@ describe('#28.3: raw {{$.path}} resolution in txt::join', () => {
     });
   });
 });
+
+describe('pipe:: first-step tracking and json::get path validation', () => {
+  test('passes null and undefined through pipe:: without substituting step text', async () => {
+    const r = await runSnippet(`
+      import shellFlow from ${JSON.stringify(DIST_ESM)};
+      const rNull = await shellFlow({
+        commands: [{ 'pipe::out': ['echo null', 'json::parse::j', 'txt::upper::u'] }],
+      });
+      const rUndef = await shellFlow({
+        commands: [
+          { 'json::parse::o': '{"a":1}' },
+          { 'pipe::out': ['echo $.o.no', 'json::get::g', 'txt::upper::u'] },
+        ],
+      });
+      const rFirst = await shellFlow({
+        commands: [{ 'pipe::out': ['txt::upper::u'] }],
+      });
+      console.log(JSON.stringify({
+        nullOut: rNull.$,
+        undefOut: { u: rUndef.$.u, out: rUndef.$.out },
+        firstOut: rFirst.$,
+      }));
+    `);
+    expect(r.status, r.stderr).toBe(0);
+    expect(JSON.parse(r.stdout.trim())).toEqual({
+      nullOut: { j: null, u: 'NULL', out: 'NULL' },
+      undefOut: { u: 'UNDEFINED', out: 'UNDEFINED' },
+      firstOut: { u: 'TXT::UPPER::U', out: 'TXT::UPPER::U' },
+    });
+  });
+
+  test('json::get rejects non-string paths cleanly', async () => {
+    const r = await runSnippet(`
+      import shellFlow from ${JSON.stringify(DIST_ESM)};
+      const out = [];
+      for (const badPath of [5, null, { a: 1 }]) {
+        const res = await shellFlow({ commands: [{ 'json::get::x': badPath }] });
+        out.push({ exitCode: res.exitCode, message: res.error?.message || '' });
+      }
+      console.log(JSON.stringify(out));
+    `);
+    expect(JSON.parse(r.stdout.trim())).toEqual([
+      { exitCode: 1, message: 'JSON get failed: Path must be a string' },
+      { exitCode: 1, message: 'JSON get failed: Path must be a string' },
+      { exitCode: 1, message: 'JSON get failed: Path must be a string' },
+    ]);
+  });
+});

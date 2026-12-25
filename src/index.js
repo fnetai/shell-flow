@@ -649,6 +649,7 @@ export default async function ({
 
                   // Internal pipe state — flows from step to step
                   let pipeValue = null;
+                  let hasPipeValue = false;
 
                   for (const pipeStep of pipeSteps) {
                     scope.throwIfCancelled();
@@ -659,12 +660,13 @@ export default async function ({
                       // Check if it's a builtin expression
                       const parsedPipe = parseExpression({ expression: processedStep });
                       if (parsedPipe && parsedPipe.processor && BUILTIN_PROCESSORS.has(parsedPipe.processor)) {
-                        // Builtin: use pipeValue as input, store result in _pipe intermediate
+                        // Builtin: use pipeValue as input (preserving null/undefined after first step)
                         const { operation, contextName } = parseStatement(parsedPipe.processor, parsedPipe.statement);
-                        const builtinInput = pipeValue !== null ? pipeValue : processedStep;
+                        const builtinInput = hasPipeValue ? pipeValue : processedStep;
                         await dispatchBuiltin(parsedPipe.processor, parsedPipe.statement, builtinInput, builtinInput, effectiveContext, runtimeContext, scope, envOverlay, stepEnv);
                         // Read back the result from runtimeContext
                         pipeValue = runtimeContext[contextName];
+                        hasPipeValue = true;
                         continue;
                       }
                     }
@@ -678,6 +680,7 @@ export default async function ({
                         if (typeof pipeValue === 'string') {
                           pipeValue = pipeValue.trimEnd();
                         }
+                        hasPipeValue = true;
                       }
                     }
                   }
