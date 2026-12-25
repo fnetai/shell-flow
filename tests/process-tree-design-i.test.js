@@ -86,7 +86,9 @@ describe('Design I — Group Scope & Timeouts (G6, G8, G10)', () => {
           {
             timeout: 0.6,
             steps: [
-              `/bin/sleep 25 & echo $! > "${sleepPidFile}"`,
+              // The shell stays until the copy of it has become /bin/sleep: macOS forgets the origin of one
+              // whose shell ends before that (fnetai/end-tree#7), and this test is about `starts`.
+              `/bin/sleep 25 & echo $! > "${sleepPidFile}"; /bin/sleep 0.2`,
               'sleep 25',
             ],
           },

@@ -46,7 +46,7 @@ let n = 0;
 /** A program of the kind above: its command, and what it said. */
 function program(how) {
   const said = path.join(dir, `said-${++n}`);
-  const words = () => (fs.existsSync(said) ? fs.readFileSync(said, 'utf8').trim().split(' ') : []);
+  const words = () => (fs.existsSync(said) ? fs.readFileSync(said, 'utf8').trim().split(' ').filter(Boolean) : []);
   return {
     command: `"${process.execPath}" "${path.join(dir, 'program.mjs')}" "${said}" ${how}`,
     pid: () => Number(words()[0]),
