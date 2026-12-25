@@ -1,5 +1,4 @@
 import { ShellError } from '../core/index.js';
-import { processTemplates } from '../utils/index.js';
 
 /**
  * Gets current timestamp and writes to runtime context ($)
@@ -24,10 +23,9 @@ export async function executeTimeNow(_input, contextName, context, runtimeContex
  */
 export async function executeTimeFormat(config, contextName, context, runtimeContext) {
   try {
-    const processedConfig = processTemplates(config, context);
-    const { timestamp, format = 'iso' } = typeof processedConfig === 'object'
-      ? processedConfig
-      : { timestamp: processedConfig, format: 'iso' };
+    const { timestamp, format = 'iso' } = typeof config === 'object' && config !== null
+      ? config
+      : { timestamp: config, format: 'iso' };
 
     const ts = timestamp ? Number(timestamp) : Date.now();
     const date = new Date(ts);
@@ -70,11 +68,10 @@ export async function executeTimeFormat(config, contextName, context, runtimeCon
  */
 export async function executeTimeParse(input, contextName, context, runtimeContext) {
   try {
-    const processedInput = processTemplates(input, context);
-    const timestamp = new Date(processedInput).getTime();
+    const timestamp = new Date(input).getTime();
     
     if (isNaN(timestamp)) {
-      throw new Error(`Invalid date string: ${processedInput}`);
+      throw new Error(`Invalid date string: ${input}`);
     }
     
     runtimeContext[contextName] = timestamp;
@@ -109,11 +106,10 @@ function parseFiniteNumber(value, fieldName) {
  */
 export async function executeTimeAdd(config, contextName, context, runtimeContext) {
   try {
-    const processedConfig = processTemplates(config, context);
-    if (!processedConfig || typeof processedConfig !== 'object') {
+    if (!config || typeof config !== 'object') {
       throw new Error('Add requires: timestamp, amount');
     }
-    const { timestamp, amount, unit = 'milliseconds' } = processedConfig;
+    const { timestamp, amount, unit = 'milliseconds' } = config;
 
     if (timestamp === undefined || timestamp === null || timestamp === '' ||
         amount === undefined || amount === null || amount === '') {
@@ -141,11 +137,10 @@ export async function executeTimeAdd(config, contextName, context, runtimeContex
  */
 export async function executeTimeDiff(config, contextName, context, runtimeContext) {
   try {
-    const processedConfig = processTemplates(config, context);
-    if (!processedConfig || typeof processedConfig !== 'object') {
+    if (!config || typeof config !== 'object') {
       throw new Error('Diff requires: from, to');
     }
-    const { from, to, unit = 'milliseconds' } = processedConfig;
+    const { from, to, unit = 'milliseconds' } = config;
 
     if (from === undefined || from === null || from === '' ||
         to === undefined || to === null || to === '') {

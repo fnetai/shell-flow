@@ -1,10 +1,9 @@
 import { ShellError } from '../core/index.js';
-import { processTemplates } from '../utils/index.js';
 
 /**
  * Parses JSON string and writes result to runtime context ($)
  *
- * @param {string} input - JSON string to parse
+ * @param {string} input - JSON string to parse (templates already resolved)
  * @param {string} contextName - Name to store parsed data in runtime context ($)
  * @param {Object} context - Full context object (includes $ namespace)
  * @param {Object} runtimeContext - Runtime context object ($) where result will be written
@@ -12,11 +11,8 @@ import { processTemplates } from '../utils/index.js';
  */
 export async function executeJsonParse(input, contextName, context, runtimeContext) {
   try {
-    // Process any templates in the input
-    const processedInput = processTemplates(input, context);
-
     // Trim whitespace (including newlines)
-    const trimmedInput = typeof processedInput === 'string' ? processedInput.trim() : processedInput;
+    const trimmedInput = typeof input === 'string' ? input.trim() : input;
 
     // Parse JSON
     const parsed = JSON.parse(trimmedInput);
@@ -39,15 +35,15 @@ export async function executeJsonParse(input, contextName, context, runtimeConte
  * @param {Object} runtimeContext - Runtime context object ($) where result will be written
  * @returns {Promise<void>} Resolves when stringification completes
  */
-export async function executeJsonStringify(input, contextName, context, runtimeContext) {
+export async function executeJsonStringify(input, contextName, context, runtimeContext, originalInput = input, fromPipe = false) {
   try {
     let processedInput;
 
-    // Special handling for template references to objects
-    // Check if input is a template that references an object in context
-    if (typeof input === 'string' && input.match(/^\{\{\$\.([^}]+)\}\}$/)) {
-      // Extract the path from the template
-      const templateMatch = input.match(/^\{\{\$\.([^}]+)\}\}$/);
+    // Special handling for template references to objects (only on flow-written values, never piped data)
+    const templateMatch = !fromPipe && typeof originalInput === 'string'
+      ? originalInput.match(/^\{\{\$\.([^}]+)\}\}$/)
+      : null;
+    if (templateMatch) {
       const path = templateMatch[1];
       const parts = path.split('.');
       let value = context.$;
@@ -60,8 +56,8 @@ export async function executeJsonStringify(input, contextName, context, runtimeC
       }
       processedInput = value;
     } else {
-      // For non-template inputs or complex templates, use normal processing
-      processedInput = processTemplates(input, context);
+      // Input already had its templates resolved once (or came raw from pipe::)
+      processedInput = input;
     }
 
     // Stringify to JSON
@@ -87,14 +83,12 @@ export async function executeJsonStringify(input, contextName, context, runtimeC
  */
 export async function executeJsonGet(path, contextName, context, runtimeContext) {
   try {
-    // Process any templates in the path
-    const processedPath = processTemplates(path, context);
-    if (typeof processedPath !== 'string') {
+    if (typeof path !== 'string') {
       throw new Error('Path must be a string');
     }
 
     // Split path and traverse
-    const parts = processedPath.split('.');
+    const parts = path.split('.');
     let value = context;
     
     for (const part of parts) {

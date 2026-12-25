@@ -86,7 +86,7 @@ function parseStatement(processor, statement) {
   };
 }
 
-async function dispatchBuiltin(processor, statement, input, originalInput, fullContext, runtimeContext, scope = null, envOverlay = null, stepEnv = null) {
+async function dispatchBuiltin(processor, statement, input, originalInput, fullContext, runtimeContext, scope = null, envOverlay = null, stepEnv = null, fromPipe = false) {
   // For prompt::, allow shorthand: prompt::<contextName> defaults to confirm operation
   let operation, contextName;
   if (processor === 'prompt' && !statement.includes('::')) {
@@ -96,8 +96,8 @@ async function dispatchBuiltin(processor, statement, input, originalInput, fullC
     ({ operation, contextName } = parseStatement(processor, statement));
   }
   switch (processor) {
-    case 'json': await dispatchJson(operation, contextName, input, originalInput, fullContext, runtimeContext); break;
-    case 'txt': await dispatchTxt(operation, contextName, input, originalInput, fullContext, runtimeContext); break;
+    case 'json': await dispatchJson(operation, contextName, input, originalInput, fullContext, runtimeContext, fromPipe); break;
+    case 'txt': await dispatchTxt(operation, contextName, input, originalInput, fullContext, runtimeContext, fromPipe); break;
     case 'file': await dispatchFile(operation, contextName, input, fullContext, runtimeContext); break;
     case 'http': await dispatchHttp(operation, contextName, input, fullContext, runtimeContext, scope); break;
     case 'encode': await dispatchEncode(operation, contextName, input, fullContext, runtimeContext); break;
@@ -110,16 +110,16 @@ async function dispatchBuiltin(processor, statement, input, originalInput, fullC
   }
 }
 
-async function dispatchJson(operation, contextName, input, originalInput, fullContext, runtimeContext) {
+async function dispatchJson(operation, contextName, input, originalInput, fullContext, runtimeContext, fromPipe = false) {
   switch (operation) {
     case 'parse': await executeJsonParse(input, contextName, fullContext, runtimeContext); break;
-    case 'stringify': await executeJsonStringify(originalInput, contextName, fullContext, runtimeContext); break;
+    case 'stringify': await executeJsonStringify(input, contextName, fullContext, runtimeContext, originalInput, fromPipe); break;
     case 'get': await executeJsonGet(input, contextName, fullContext, runtimeContext); break;
     default: throw new Error(`Unknown json operation: ${operation}. Supported: parse, stringify, get`);
   }
 }
 
-async function dispatchTxt(operation, contextName, input, originalInput, fullContext, runtimeContext) {
+async function dispatchTxt(operation, contextName, input, originalInput, fullContext, runtimeContext, fromPipe = false) {
   switch (operation) {
     case 'upper':
     case 'uppercase': await executeTxtUppercase(input, contextName, fullContext, runtimeContext); break;
@@ -128,7 +128,7 @@ async function dispatchTxt(operation, contextName, input, originalInput, fullCon
     case 'trim': await executeTxtTrim(input, contextName, fullContext, runtimeContext); break;
     case 'replace': await executeTxtReplace(input, contextName, fullContext, runtimeContext); break;
     case 'split': await executeTxtSplit(input, contextName, fullContext, runtimeContext); break;
-    case 'join': await executeTxtJoin(originalInput, contextName, fullContext, runtimeContext); break;
+    case 'join': await executeTxtJoin(input, contextName, fullContext, runtimeContext, originalInput, fromPipe); break;
     default: throw new Error(`Unknown txt operation: ${operation}. Supported: upper, lower, trim, replace, split, join`);
   }
 }
@@ -663,7 +663,7 @@ export default async function ({
                         // Builtin: use pipeValue as input (preserving null/undefined after first step)
                         const { operation, contextName } = parseStatement(parsedPipe.processor, parsedPipe.statement);
                         const builtinInput = hasPipeValue ? pipeValue : processedStep;
-                        await dispatchBuiltin(parsedPipe.processor, parsedPipe.statement, builtinInput, builtinInput, effectiveContext, runtimeContext, scope, envOverlay, stepEnv);
+                        await dispatchBuiltin(parsedPipe.processor, parsedPipe.statement, builtinInput, builtinInput, effectiveContext, runtimeContext, scope, envOverlay, stepEnv, hasPipeValue);
                         // Read back the result from runtimeContext
                         pipeValue = runtimeContext[contextName];
                         hasPipeValue = true;

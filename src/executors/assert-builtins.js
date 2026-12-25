@@ -1,5 +1,4 @@
 import { ShellError } from '../core/index.js';
-import { processTemplates } from '../utils/index.js';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 
@@ -14,8 +13,7 @@ import { resolve } from 'node:path';
  */
 export async function executeAssertEqual(input, contextName, context, runtimeContext) {
   try {
-    const processedInput = processTemplates(input, context);
-    const [actual, expected] = parseAssertPair(processedInput);
+    const [actual, expected] = parseAssertPair(input);
 
     const passed = String(actual) === String(expected);
     runtimeContext[contextName] = { passed, actual, expected };
@@ -42,8 +40,7 @@ export async function executeAssertEqual(input, contextName, context, runtimeCon
  */
 export async function executeAssertNotEqual(input, contextName, context, runtimeContext) {
   try {
-    const processedInput = processTemplates(input, context);
-    const [actual, unexpected] = parseAssertPair(processedInput);
+    const [actual, unexpected] = parseAssertPair(input);
 
     const passed = String(actual) !== String(unexpected);
     runtimeContext[contextName] = { passed, actual, unexpected };
@@ -70,8 +67,7 @@ export async function executeAssertNotEqual(input, contextName, context, runtime
  */
 export async function executeAssertContains(input, contextName, context, runtimeContext) {
   try {
-    const processedInput = processTemplates(input, context);
-    const [haystack, needle] = parseAssertPair(processedInput);
+    const [haystack, needle] = parseAssertPair(input);
 
     let passed;
     if (Array.isArray(haystack)) {
@@ -104,8 +100,7 @@ export async function executeAssertContains(input, contextName, context, runtime
  */
 export async function executeAssertExists(input, contextName, context, runtimeContext) {
   try {
-    const processedInput = processTemplates(input, context);
-    const filePath = String(processedInput).trim();
+    const filePath = String(input).trim();
     const resolvedPath = resolve(filePath);
     const passed = existsSync(resolvedPath);
 
@@ -133,8 +128,7 @@ export async function executeAssertExists(input, contextName, context, runtimeCo
  */
 export async function executeAssertTruthy(input, contextName, context, runtimeContext) {
   try {
-    const processedInput = processTemplates(input, context);
-    const value = processedInput;
+    const value = input;
 
     // Treat "false", "0", "", "null", "undefined" as falsy strings
     const falsyStrings = ['false', '0', '', 'null', 'undefined'];
@@ -164,8 +158,7 @@ export async function executeAssertTruthy(input, contextName, context, runtimeCo
  */
 export async function executeAssertGt(input, contextName, context, runtimeContext) {
   try {
-    const processedInput = processTemplates(input, context);
-    const [actual, expected] = parseAssertPair(processedInput).map(Number);
+    const [actual, expected] = parseAssertPair(input).map(Number);
 
     if (isNaN(actual) || isNaN(expected)) {
       throw new Error(`Both values must be numeric. Got: actual="${actual}", expected="${expected}"`);
@@ -196,8 +189,7 @@ export async function executeAssertGt(input, contextName, context, runtimeContex
  */
 export async function executeAssertGte(input, contextName, context, runtimeContext) {
   try {
-    const processedInput = processTemplates(input, context);
-    const [actual, expected] = parseAssertPair(processedInput).map(Number);
+    const [actual, expected] = parseAssertPair(input).map(Number);
 
     if (isNaN(actual) || isNaN(expected)) {
       throw new Error(`Both values must be numeric. Got: actual="${actual}", expected="${expected}"`);
@@ -228,8 +220,7 @@ export async function executeAssertGte(input, contextName, context, runtimeConte
  */
 export async function executeAssertLt(input, contextName, context, runtimeContext) {
   try {
-    const processedInput = processTemplates(input, context);
-    const [actual, expected] = parseAssertPair(processedInput).map(Number);
+    const [actual, expected] = parseAssertPair(input).map(Number);
 
     if (isNaN(actual) || isNaN(expected)) {
       throw new Error(`Both values must be numeric. Got: actual="${actual}", expected="${expected}"`);
@@ -260,8 +251,7 @@ export async function executeAssertLt(input, contextName, context, runtimeContex
  */
 export async function executeAssertLte(input, contextName, context, runtimeContext) {
   try {
-    const processedInput = processTemplates(input, context);
-    const [actual, expected] = parseAssertPair(processedInput).map(Number);
+    const [actual, expected] = parseAssertPair(input).map(Number);
 
     if (isNaN(actual) || isNaN(expected)) {
       throw new Error(`Both values must be numeric. Got: actual="${actual}", expected="${expected}"`);

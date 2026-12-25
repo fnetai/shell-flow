@@ -1,5 +1,4 @@
 import { ShellError } from '../core/index.js';
-import { processTemplates } from '../utils/index.js';
 import crypto from 'crypto';
 
 /**
@@ -13,8 +12,7 @@ import crypto from 'crypto';
  */
 export async function executeEncodeBase64(input, contextName, context, runtimeContext) {
   try {
-    const processedInput = processTemplates(input, context);
-    const result = Buffer.from(String(processedInput)).toString('base64');
+    const result = Buffer.from(String(input)).toString('base64');
     runtimeContext[contextName] = result;
   } catch (error) {
     throw new ShellError(`Base64 encode failed: ${error.message}`, 'encode::base64', 1);
@@ -26,8 +24,7 @@ export async function executeEncodeBase64(input, contextName, context, runtimeCo
  */
 export async function executeDecodeBase64(input, contextName, context, runtimeContext) {
   try {
-    const processedInput = processTemplates(input, context);
-    const result = Buffer.from(String(processedInput), 'base64').toString('utf-8');
+    const result = Buffer.from(String(input), 'base64').toString('utf-8');
     runtimeContext[contextName] = result;
   } catch (error) {
     throw new ShellError(`Base64 decode failed: ${error.message}`, 'decode::base64', 1);
@@ -39,8 +36,7 @@ export async function executeDecodeBase64(input, contextName, context, runtimeCo
  */
 export async function executeEncodeUrl(input, contextName, context, runtimeContext) {
   try {
-    const processedInput = processTemplates(input, context);
-    const result = encodeURIComponent(String(processedInput));
+    const result = encodeURIComponent(String(input));
     runtimeContext[contextName] = result;
   } catch (error) {
     throw new ShellError(`URL encode failed: ${error.message}`, 'encode::url', 1);
@@ -52,8 +48,7 @@ export async function executeEncodeUrl(input, contextName, context, runtimeConte
  */
 export async function executeDecodeUrl(input, contextName, context, runtimeContext) {
   try {
-    const processedInput = processTemplates(input, context);
-    const result = decodeURIComponent(String(processedInput));
+    const result = decodeURIComponent(String(input));
     runtimeContext[contextName] = result;
   } catch (error) {
     throw new ShellError(`URL decode failed: ${error.message}`, 'decode::url', 1);
@@ -65,9 +60,8 @@ export async function executeDecodeUrl(input, contextName, context, runtimeConte
  */
 export async function executeHashSha256(input, contextName, context, runtimeContext) {
   try {
-    const processedInput = processTemplates(input, context);
     const hash = crypto.createHash('sha256');
-    hash.update(String(processedInput));
+    hash.update(String(input));
     const result = hash.digest('hex');
     runtimeContext[contextName] = result;
   } catch (error) {
@@ -80,9 +74,8 @@ export async function executeHashSha256(input, contextName, context, runtimeCont
  */
 export async function executeHashMd5(input, contextName, context, runtimeContext) {
   try {
-    const processedInput = processTemplates(input, context);
     const hash = crypto.createHash('md5');
-    hash.update(String(processedInput));
+    hash.update(String(input));
     const result = hash.digest('hex');
     runtimeContext[contextName] = result;
   } catch (error) {

@@ -1,5 +1,4 @@
 import { ShellError } from '../core/index.js';
-import { processTemplates } from '../utils/index.js';
 
 /**
  * Converts string to uppercase and writes to runtime context ($)
@@ -12,8 +11,7 @@ import { processTemplates } from '../utils/index.js';
  */
 export async function executeTxtUppercase(input, contextName, context, runtimeContext) {
   try {
-    const processedInput = processTemplates(input, context);
-    const result = String(processedInput).toUpperCase();
+    const result = String(input).toUpperCase();
     runtimeContext[contextName] = result;
   } catch (error) {
     throw new ShellError(`Text uppercase failed: ${error.message}`, 'txt::uppercase', 1);
@@ -25,8 +23,7 @@ export async function executeTxtUppercase(input, contextName, context, runtimeCo
  */
 export async function executeTxtLowercase(input, contextName, context, runtimeContext) {
   try {
-    const processedInput = processTemplates(input, context);
-    const result = String(processedInput).toLowerCase();
+    const result = String(input).toLowerCase();
     runtimeContext[contextName] = result;
   } catch (error) {
     throw new ShellError(`Text lowercase failed: ${error.message}`, 'txt::lowercase', 1);
@@ -38,8 +35,7 @@ export async function executeTxtLowercase(input, contextName, context, runtimeCo
  */
 export async function executeTxtTrim(input, contextName, context, runtimeContext) {
   try {
-    const processedInput = processTemplates(input, context);
-    const result = String(processedInput).trim();
+    const result = String(input).trim();
     runtimeContext[contextName] = result;
   } catch (error) {
     throw new ShellError(`Text trim failed: ${error.message}`, 'txt::trim', 1);
@@ -51,8 +47,7 @@ export async function executeTxtTrim(input, contextName, context, runtimeContext
  */
 export async function executeTxtReplace(config, contextName, context, runtimeContext) {
   try {
-    const processedConfig = processTemplates(config, context);
-    const { input, search, replace, flags = 'g' } = processedConfig;
+    const { input, search, replace, flags = 'g' } = config;
 
     if (!input || search === undefined || replace === undefined) {
       throw new Error('Replace requires: input, search, replace');
@@ -71,8 +66,7 @@ export async function executeTxtReplace(config, contextName, context, runtimeCon
  */
 export async function executeTxtSplit(config, contextName, context, runtimeContext) {
   try {
-    const processedConfig = processTemplates(config, context);
-    const { input, delimiter = ',' } = processedConfig;
+    const { input, delimiter = ',' } = config;
 
     if (!input) {
       throw new Error('Split requires: input');
@@ -88,34 +82,32 @@ export async function executeTxtSplit(config, contextName, context, runtimeConte
 /**
  * Joins array into string and writes to runtime context ($)
  */
-export async function executeTxtJoin(config, contextName, context, runtimeContext) {
+export async function executeTxtJoin(config, contextName, context, runtimeContext, originalConfig = config, fromPipe = false) {
   try {
     if (!config || typeof config !== 'object') {
       throw new Error('Join requires: input (array)');
     }
 
     let input;
-    if (typeof config.input === 'string') {
-      const templateMatch = config.input.match(/^\{\{\s*\$\.([^}|?!]+?)\s*\}\}$/);
-      if (templateMatch) {
-        const rawPath = templateMatch[1].trim().replace(/\[(['"]?(\w+)['"]?)\]/g, '.$2');
-        let value = context?.$;
-        for (const part of rawPath.split('.')) {
-          if (value === null || value === undefined || !Object.prototype.hasOwnProperty.call(value, part)) {
-            value = undefined;
-            break;
-          }
-          value = /^\d+$/.test(part) ? value[parseInt(part, 10)] : value[part];
+    const templateMatch = !fromPipe && typeof originalConfig?.input === 'string'
+      ? originalConfig.input.match(/^\{\{\s*\$\.([^}|?!]+?)\s*\}\}$/)
+      : null;
+    if (templateMatch) {
+      const rawPath = templateMatch[1].trim().replace(/\[(['"]?(\w+)['"]?)\]/g, '.$2');
+      let value = context?.$;
+      for (const part of rawPath.split('.')) {
+        if (value === null || value === undefined || !Object.prototype.hasOwnProperty.call(value, part)) {
+          value = undefined;
+          break;
         }
-        input = value;
-      } else {
-        input = processTemplates(config.input, context);
+        value = /^\d+$/.test(part) ? value[parseInt(part, 10)] : value[part];
       }
+      input = value;
     } else {
-      input = processTemplates(config.input, context);
+      input = config.input;
     }
 
-    const delimiter = config.delimiter !== undefined ? processTemplates(config.delimiter, context) : ',';
+    const delimiter = config.delimiter !== undefined ? config.delimiter : ',';
 
     if (!Array.isArray(input)) {
       throw new Error('Join requires: input (array)');
