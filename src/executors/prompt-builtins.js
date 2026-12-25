@@ -1,17 +1,30 @@
 import { createInterface } from 'node:readline';
 import { ShellError, isScopeCancel } from '../core/index.js';
+import { readNonTtyLine } from './stdin-lines.js';
 
 function createRL() {
-  // terminal: false keeps the terminal in cooked mode so Ctrl+C sends a real SIGINT
-  // (ending the command with 130 like any other command), and avoids readline double-echo.
-  return createInterface({ input: process.stdin, output: process.stdout, terminal: false });
+  return createInterface({ input: process.stdin, output: process.stdout });
 }
 
-function askQuestion(rl, prompt, transform, scope) {
+async function askQuestion(prompt, transform, scope) {
   if (scope?.signal?.aborted) {
-    rl.close();
-    return Promise.reject(scope.reason);
+    throw scope.reason;
   }
+
+  // Non-TTY stdin: read exactly one line via inherited-stdin `read -r` on POSIX (or the
+  // shared line reader on Windows) so later questions, `pause:`, and `cat` keep their lines.
+  if (!process.stdin.isTTY) {
+    process.stdout.write(prompt);
+    const line = await readNonTtyLine(scope);
+    if (line === null) {
+      throw new Error('the input ended before an answer was given');
+    }
+    return transform(line);
+  }
+
+  // Interactive terminal: keep default readline (arrow keys & line editing work),
+  // turn readline's SIGINT into a real process SIGINT so the tree closes and exits 130.
+  const rl = createRL();
   return new Promise((resolve, reject) => {
     let settled = false;
     const done = (fn, arg) => {
@@ -26,9 +39,13 @@ function askQuestion(rl, prompt, transform, scope) {
     const onAbort = () => done(reject, scope.reason);
     const onClose = () => done(reject, new Error('the input ended before an answer was given'));
     const onSigint = () => {
-      const err = new Error('Interrupted');
-      err.code = 'PROMPT_CANCELLED';
-      done(reject, err);
+      if (settled) return;
+      settled = true;
+      scope?.signal?.removeEventListener('abort', onAbort);
+      rl.removeListener('close', onClose);
+      rl.removeListener('SIGINT', onSigint);
+      rl.close();
+      process.kill(process.pid, 'SIGINT');
     };
     scope?.signal?.addEventListener('abort', onAbort, { once: true });
     rl.once('close', onClose);
@@ -62,8 +79,7 @@ export async function executePromptConfirm(input, contextName, context, runtimeC
                          defaultValue === false ? ' (y/N)' : ' (y/n)';
     const prompt = `${message}${defaultHint} `;
 
-    const rl = createRL();
-    const answer = await askQuestion(rl, prompt, (ans) => ans.trim().toLowerCase(), scope);
+    const answer = await askQuestion(prompt, (ans) => ans.trim().toLowerCase(), scope);
 
     let result;
     if (answer === '') {
@@ -107,8 +123,7 @@ export async function executePromptText(input, contextName, context, runtimeCont
     const defaultHint = defaultValue !== null ? ` (${defaultValue})` : '';
     const prompt = `${message}${defaultHint} `;
 
-    const rl = createRL();
-    const answer = await askQuestion(rl, prompt, (ans) => ans, scope);
+    const answer = await askQuestion(prompt, (ans) => ans, scope);
 
     const result = answer === '' && defaultValue !== null ? defaultValue : answer;
     runtimeContext[contextName] = result;
