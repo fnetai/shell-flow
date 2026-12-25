@@ -128,12 +128,12 @@ is sent as JSON. A response with status 404 or 500 is a result, not a failure; c
 | `time::now::<n>` | `""` | milliseconds since 1970 |
 | `time::parse::<n>` | a date text | milliseconds |
 | `time::format::<n>` | `{ timestamp, format }` | text; `iso`, `date`, `time`, `locale` or a pattern such as `YYYY-MM-DD HH:mm:ss` |
-| `time::add::<n>` | `{ timestamp, amount, unit }` | a number; adds `amount` in `unit` to `timestamp` |
-| `time::diff::<n>` | `{ from, to, unit }` | a number; unit `seconds`, `minutes`, `hours`, `days` |
-| `env::get::<n>` | a variable name | its value or `null` |
-| `env::set::<n>` | `[NAME, value]` | sets it for the rest of the run, including later commands |
-| `env::exists::<n>`, `env::delete::<n>` | a variable name | `true`/`false`, `{ name, deleted }` |
-| `env::list::<n>` | a pattern such as `NODE_*` | an object of the matching variables |
+| `time::add::<n>` | `{ timestamp, amount, unit }` | a number; adds `amount` in `unit` to `timestamp`. Non-numeric values fail; use `time::parse` first for date text |
+| `time::diff::<n>` | `{ from, to, unit }` | a number; unit `seconds`, `minutes`, `hours`, `days`. Non-numeric values fail; use `time::parse` first for date text |
+| `env::get::<n>` | a variable name | its value or `null`; sees the `env:` of the run and the current group |
+| `env::set::<n>` | `[NAME, value]` | sets it for the rest of the run (including later commands); leaves the caller's `process.env` unchanged |
+| `env::exists::<n>`, `env::delete::<n>` | a variable name | `true`/`false`, `{ name, deleted }`; sees the `env:` of the run and group, and leaves the caller's `process.env` unchanged |
+| `env::list::<n>` | a pattern such as `NODE_*` | an object of the matching variables, including the `env:` of the run and current group |
 
 ## Checks
 
