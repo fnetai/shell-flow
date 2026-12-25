@@ -3,7 +3,7 @@ import { unlinkSync } from 'node:fs';
 import { writeFile, unlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { ShellError, applyDeletedEnvKeys, atEnd, childEnv } from '../core/index.js';
+import { ShellError, applyDeletedEnvKeys, atEnd, childEnv, startIn } from '../core/index.js';
 
 /**
  * Executes a sequence of shell commands using a temporary script file.
@@ -88,22 +88,31 @@ export default async function executeStepsWithScript(steps, env, wdir, captureNa
       };
 
       const spawnEnv = scope ? scope.env(env, deletedEnvKeys) : applyDeletedEnvKeys(childEnv(env), env, deletedEnvKeys);
+      const stepMarks = scope ? scope.marks : null;
       const pcs = isWindows
-        ? spawn(process.env.COMSPEC || 'cmd.exe', ['/d', '/s', '/c', `""${scriptPath}""`], {
-            shell: false,
-            windowsVerbatimArguments: true,
-            stdio: captureName ? 'pipe' : 'inherit',
-            env: spawnEnv,
-            cwd,
-            detached: false,
-          })
-        : spawn(interpreter, [scriptPath], {
-            shell: false,
-            stdio: captureName ? 'pipe' : 'inherit',
-            env: spawnEnv,
-            cwd,
-            detached: false,
-          });
+        ? startIn(
+            stepMarks,
+            {
+              shell: false,
+              windowsVerbatimArguments: true,
+              stdio: captureName ? 'pipe' : 'inherit',
+              env: spawnEnv,
+              cwd,
+              detached: false,
+            },
+            (opts) => spawn(process.env.COMSPEC || 'cmd.exe', ['/d', '/s', '/c', `""${scriptPath}""`], opts)
+          )
+        : startIn(
+            stepMarks,
+            {
+              shell: false,
+              stdio: captureName ? 'pipe' : 'inherit',
+              env: spawnEnv,
+              cwd,
+              detached: false,
+            },
+            (opts) => spawn(interpreter, [scriptPath], opts)
+          );
 
       if (scope) {
         if (!scope.track(pcs, { ours: true })) {

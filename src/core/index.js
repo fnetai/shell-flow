@@ -3,7 +3,7 @@
 // `child_process` by `require` makes it say them. Without this line such a flow does not build at all (0.6.0).
 import 'tree-kill';
 
-export { atEnd, childEnv, leave } from '@fnet/end-tree';
+export { atEnd, childEnv, leave, startIn } from '@fnet/end-tree';
 export {
   applyDeletedEnvKeys,
   createEnvOverlay,

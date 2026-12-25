@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import path from 'node:path';
-import { ShellError, applyDeletedEnvKeys, childEnv } from '../core/index.js';
+import { ShellError, applyDeletedEnvKeys, childEnv, startIn } from '../core/index.js';
 
 /**
  * Executes a single shell command and streams output to active stdout and stderr.
@@ -31,15 +31,20 @@ export default async function executeCommand(command, env, wdir, captureParent, 
       resolve();
     };
 
-    const pcs = spawn(command, {
-      shell: true,
-      stdio: captureParent
-        ? (captureParent.stdoutOnly ? ['inherit', 'pipe', 'inherit'] : ['ignore', 'pipe', 'pipe'])
-        : 'inherit',
-      env: scope ? scope.env(env, deletedEnvKeys) : applyDeletedEnvKeys(childEnv(env), env, deletedEnvKeys),
-      cwd: wdir ? path.resolve(wdir) : process.cwd(),
-      detached: false
-    });
+    const spawnEnv = scope ? scope.env(env, deletedEnvKeys) : applyDeletedEnvKeys(childEnv(env), env, deletedEnvKeys);
+    const pcs = startIn(
+      scope ? scope.marks : null,
+      {
+        shell: true,
+        stdio: captureParent
+          ? (captureParent.stdoutOnly ? ['inherit', 'pipe', 'inherit'] : ['ignore', 'pipe', 'pipe'])
+          : 'inherit',
+        env: spawnEnv,
+        cwd: wdir ? path.resolve(wdir) : process.cwd(),
+        detached: false
+      },
+      (opts) => spawn(command, opts)
+    );
 
     if (scope) {
       if (!scope.track(pcs, { ours: true })) {

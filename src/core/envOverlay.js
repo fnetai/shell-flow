@@ -1,6 +1,12 @@
 const isWin = process.platform === 'win32';
 const FNET_RUNS_KEY = 'FNET_RUNS';
+const FNET_RUN_FDS_KEY = 'FNET_RUN_FDS';
 const isUnset = (v) => v === undefined || v === null;
+const isReservedEndTreeKey = (key) => (
+  isWin
+    ? key.toLowerCase() === FNET_RUNS_KEY.toLowerCase() || key.toLowerCase() === FNET_RUN_FDS_KEY.toLowerCase()
+    : key === FNET_RUNS_KEY || key === FNET_RUN_FDS_KEY
+);
 
 function findEnvKey(obj, name) {
   if (!obj) return null;
@@ -145,12 +151,12 @@ export function deletedEnvKeys(overlay, stepEnv) {
 
 /**
  * Removes keys deleted in the run overlay from a spawned child env, unless re-set in baseEnv
- * or reserved for @fnet/end-tree process tracking (FNET_RUNS).
+ * or reserved for @fnet/end-tree process tracking (FNET_RUNS, FNET_RUN_FDS).
  */
 export function applyDeletedEnvKeys(out, baseEnv, deletedKeys) {
   if (!deletedKeys || deletedKeys.size === 0) return out;
   for (const key of deletedKeys) {
-    if (isWin ? key.toLowerCase() === FNET_RUNS_KEY.toLowerCase() : key === FNET_RUNS_KEY) {
+    if (isReservedEndTreeKey(key)) {
       continue;
     }
     if (baseEnv && hasEnvKey(baseEnv, key)) {
