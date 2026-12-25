@@ -183,3 +183,52 @@ test('built-in operations do not expand templates inside pipe:: input for assert
   assert.equal(res.$.p_enc, encodeURIComponent(TOKEN));
   assert.equal(res.$.p_md5, crypto.createHash('md5').update(TOKEN).digest('hex'));
 });
+
+test('nested blocks, pipe::, echo:, group context, and each:: do not fill templates twice', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'sf-no-dt-nest-'));
+  const f = path.join(dir, 't.txt');
+  await fs.writeFile(f, TOKEN, 'utf8');
+  try {
+    const read = { 'file::read::q': f };
+    const T = (name) => ({ [`txt::trim::${name}`]: '{{$.q}}' });
+    const res = await shellFlow({
+      context: { k: 'SECRET', lst: [1], tl: [TOKEN], raw: TOKEN },
+      commands: [
+        read,
+        { 'json::parse::obj': '{"a":1}' },
+        { 'txt::split::arr': { input: 'x,y', delimiter: ',' } },
+        { steps: [T('s1'), { steps: [T('s2')] }] },
+        { parallel: [T('par')] },
+        { fork: [T('fk')] },
+        'sleep 0.1',
+        { 'retry::2': T('rt') },
+        { when: { equal: ['1', '1'] }, steps: [T('ws')] },
+        { 'each::i::lst': [{ steps: [T('es')] }] },
+        { 'each::i::tl': [{ steps: [{ 'txt::trim::ev': '{{i}}' }] }] },
+        { context: { z: '{{raw}}' }, steps: [{ 'txt::trim::own': '{{z}}' }] },
+        { steps: [{ 'txt::trim::n': 'N' }, { 'txt::trim::inner': '{{$.n}}' }] },
+        { steps: [{ 'json::stringify::obj_in_steps': '{{$.obj}}' }, { 'txt::join::arr_in_steps': { input: '{{$.arr}}', delimiter: '-' } }] },
+        { 'pipe::pipe_cmd': [EMIT_TOKEN_CMD, 'txt::trim::tmp_pc', `node -e "process.stdout.write('{{$.q}}')"`, 'txt::trim::tmp_pc2'] },
+        { steps: [{ 'pipe::pipe_in_steps': [`cat ${JSON.stringify(f)}`, 'txt::trim::tmp_ps'] }] },
+        { echo: 'E {{$.q}}' },
+      ],
+      onError: 'continue',
+    });
+    assert.equal(res.$.s1, TOKEN);
+    assert.equal(res.$.s2, TOKEN);
+    assert.equal(res.$.par, TOKEN);
+    assert.equal(res.$.fk, TOKEN);
+    assert.equal(res.$.rt, TOKEN);
+    assert.equal(res.$.ws, TOKEN);
+    assert.equal(res.$.es, TOKEN);
+    assert.equal(res.$.ev, TOKEN);
+    assert.equal(res.$.own, TOKEN);
+    assert.equal(res.$.inner, '');
+    assert.equal(res.$.obj_in_steps, JSON.stringify({ a: 1 }, null, 2));
+    assert.equal(res.$.arr_in_steps, 'x-y');
+    assert.equal(res.$.pipe_cmd, TOKEN);
+    assert.equal(res.$.pipe_in_steps, TOKEN);
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});

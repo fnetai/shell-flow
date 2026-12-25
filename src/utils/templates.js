@@ -59,12 +59,14 @@ export function processTemplates(input, context) {
     return input.map(item => processTemplates(item, nextCtx));
   }
   if (typeof input === 'object') {
-    const ownCtx = input.context && typeof input.context === 'object' ? input.context : null;
+    const ownCtx = input.context && typeof input.context === 'object'
+      ? processTemplates(input.context, context)
+      : null;
     const nextCtx = ownCtx ? { ...context, ...ownCtx } : context;
     return Object.fromEntries(
       Object.entries(input).map(([k, v]) => {
-        if (k.startsWith('each::')) return [k, v];
-        if (k === 'context') return [k, processTemplates(v, context)];
+        if (k.startsWith('each::') || k.startsWith('pipe::')) return [k, v];
+        if (k === 'context') return [k, ownCtx ?? processTemplates(v, context)];
         return [k, processTemplates(v, nextCtx)];
       })
     );

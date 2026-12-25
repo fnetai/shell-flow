@@ -1,5 +1,4 @@
 import { ProcessManager, Run, ShellError, isScopeCancel } from '../core/index.js';
-import { processTemplates } from '../utils/index.js';
 import executeCommand from './executeCommand.js';
 
 /** Runs a builtin command under the active run and scope (never a detached ProcessManager). */
@@ -25,7 +24,7 @@ const MAX_TIMER_MS = 2_147_483_647;
 export async function executeSleep(seconds, _env, _wdir, context, _run = null, scope = null) {
   try {
     scope?.throwIfCancelled();
-    const processedSeconds = Number(processTemplates(seconds, context));
+    const processedSeconds = Number(seconds);
 
     if (!Number.isFinite(processedSeconds) || processedSeconds < 0) {
       throw new Error(`Invalid sleep duration: ${processedSeconds}. Must be a non-negative number.`);
@@ -66,7 +65,7 @@ export async function executeSleep(seconds, _env, _wdir, context, _run = null, s
 export async function executeEcho(message, env, wdir, context, run = null, scope = null, deletedEnvKeys = null) {
   try {
     scope?.throwIfCancelled();
-    const processedMessage = processTemplates(message, context);
+    const processedMessage = message;
     if (process.platform === 'win32') {
       await new Promise((resolve, reject) => {
         process.stdout.write(`${processedMessage}\n`, (err) => (err ? reject(err) : resolve()));
@@ -89,7 +88,7 @@ export async function executeEcho(message, env, wdir, context, run = null, scope
 export async function executeFilemap(config, _env, wdir, context, scope = null) {
   try {
     scope?.throwIfCancelled();
-    const processedConfig = processTemplates(config, context);
+    const processedConfig = config;
 
     if (processedConfig === null || typeof processedConfig !== 'object') {
       throw new Error('Filemap config must be an object with { target, sources, ... }');
@@ -150,7 +149,7 @@ export async function executePause(message, env, wdir, context, run = null, scop
     if (message === true) {
       displayMessage = 'Press Enter to continue...';
     } else {
-      displayMessage = processTemplates(message, context);
+      displayMessage = message;
     }
 
     const msg = displayMessage || 'Press Enter to continue...';
