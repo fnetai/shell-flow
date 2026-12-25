@@ -64,6 +64,7 @@ commands:
 ```
 
 - The captured command prints nothing to the terminal.
+- A captured command gets an empty input (stdin).
 - `{{$.ver.items.0.stdout}}` is its output, `stderr` its error output, `code` its exit code.
 - The output keeps its trailing newline.
 

@@ -117,8 +117,8 @@ export async function readNonTtyLine(scope = null, run = null) {
   if (!item) {
     throw commandErr ?? new ShellError('Reading input failed', 'read', 1);
   }
-  if (item.signal) {
-    throw commandErr ?? new ShellError(`Process ended by signal ${item.signal}`, 'read', 128);
+  if (captureParent.lastSignal) {
+    throw commandErr ?? new ShellError(`Process ended by signal ${captureParent.lastSignal}`, 'read', 128);
   }
   const text = item.stdout;
   if (item.code !== 0 && text.length === 0) {

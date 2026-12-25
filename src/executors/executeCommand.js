@@ -34,7 +34,7 @@ export default async function executeCommand(command, env, wdir, captureParent, 
     const pcs = spawn(command, {
       shell: true,
       stdio: captureParent
-        ? (captureParent.stdoutOnly ? ['inherit', 'pipe', 'inherit'] : 'pipe')
+        ? (captureParent.stdoutOnly ? ['inherit', 'pipe', 'inherit'] : ['ignore', 'pipe', 'pipe'])
         : 'inherit',
       env: scope ? scope.env(env, deletedEnvKeys) : applyDeletedEnvKeys(childEnv(env), env, deletedEnvKeys),
       cwd: wdir ? path.resolve(wdir) : process.cwd(),
@@ -91,7 +91,7 @@ export default async function executeCommand(command, env, wdir, captureParent, 
       }
       if (capture) {
         capture.code = code;
-        capture.signal = signal;
+        if (captureParent.stdoutOnly) captureParent.lastSignal = signal;
         captureParent.items.push(capture);
       }
 
