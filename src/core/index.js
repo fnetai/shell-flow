@@ -7,6 +7,7 @@ export { atEnd, childEnv, leave } from '@fnet/end-tree';
 export {
   applyDeletedEnvKeys,
   createEnvOverlay,
+  deletedEnvKeys,
   deleteEnvValue,
   getEnvValue,
   hasEnvKey,

@@ -222,6 +222,125 @@ describe('#27: per-run environment overlay', () => {
     expect(typeof runs).toBe('string');
     expect(runs.length).toBeGreaterThan(0);
   });
+
+  test('null and undefined unset vars in run, group, command, and useScript while empty string stays present', async () => {
+    const r = await runSnippet(`
+      import shellFlow from ${JSON.stringify(DIST_ESM)};
+      process.env.FNET_NULL_HOST = 'from_host';
+      const hasCmd = ${JSON.stringify(`${JSON.stringify(process.execPath)} -e "console.log(JSON.stringify({has:Object.prototype.hasOwnProperty.call(process.env,'FNET_NULL_HOST'),val:process.env.FNET_NULL_HOST??null}))"`)};
+      const hasNoHostCmd = ${JSON.stringify(`${JSON.stringify(process.execPath)} -e "console.log(JSON.stringify({has:Object.prototype.hasOwnProperty.call(process.env,'FNET_NULL_NOHOST'),val:process.env.FNET_NULL_NOHOST??null}))"`)};
+      const emptyCmd = ${JSON.stringify(`${JSON.stringify(process.execPath)} -e "console.log(JSON.stringify({has:Object.prototype.hasOwnProperty.call(process.env,'FNET_EMPTY_TEST'),val:process.env.FNET_EMPTY_TEST??null}))"`)};
+
+      // 1. Run-level null unsets host var; inner group sets it again; outer unset returns after inner group
+      const rRun = await shellFlow({
+        env: { FNET_NULL_HOST: null, FNET_NULL_NOHOST: null, FNET_EMPTY_TEST: '' },
+        commands: [
+          { 'capture::runHost': hasCmd },
+          { 'capture::runNoHost': hasNoHostCmd },
+          { 'capture::emptyRun': emptyCmd },
+          { 'env::get::gRun': 'FNET_NULL_HOST' },
+          { 'env::exists::eRun': 'FNET_NULL_HOST' },
+          { 'env::list::lRun': 'FNET_NULL_*' },
+          {
+            env: { FNET_NULL_HOST: 'inner_set', FNET_NULL_NOHOST: 'inner_nohost', FNET_EMPTY_TEST: '{{missing}}' },
+            steps: [
+              { 'capture::innerHost': hasCmd },
+              { 'capture::innerNoHost': hasNoHostCmd },
+              { 'capture::emptyTmpl': emptyCmd },
+            ],
+          },
+          { 'capture::afterInner': hasCmd },
+        ],
+      });
+
+      // 2. Group-level null unsets outer/host var inside group, useScript, and command; outer value returns after
+      const rGrp = await shellFlow({
+        env: { FNET_NULL_HOST: 'outer_val' },
+        commands: [
+          {
+            env: { FNET_NULL_HOST: null, FNET_NULL_NOHOST: null },
+            steps: [
+              { 'capture::grpHost': hasCmd },
+              { 'env::get::gGrp': 'FNET_NULL_HOST' },
+              { 'env::exists::eGrp': 'FNET_NULL_HOST' },
+              { 'env::list::lGrp': 'FNET_NULL_*' },
+              { useScript: true, captureName: 'scriptHost', steps: [hasCmd] },
+            ],
+          },
+          { 'capture::afterGrp': hasCmd },
+          { command: hasCmd, env: { FNET_NULL_HOST: null }, captureName: 'cmdUnset' },
+          {
+            env: { FNET_NULL_HOST: null },
+            steps: [{ 'env::delete::dGrp': 'FNET_NULL_HOST' }],
+          },
+          {
+            env: { FNET_NULL_HOST: null },
+            steps: [
+              { 'env::set::sOverNull': ['FNET_NULL_HOST', 'won_over_null'] },
+              { 'capture::afterSetOverNull': hasCmd },
+              { 'env::exists::eAfterSet': 'FNET_NULL_HOST' },
+            ],
+          },
+        ],
+      });
+
+      // 3. undefined also unsets; host process.env remains intact
+      const rUndef = await shellFlow({
+        env: { FNET_NULL_HOST: undefined },
+        commands: [{ 'capture::uHost': hasCmd }],
+      });
+
+      console.log(JSON.stringify({
+        runHost: JSON.parse(rRun.runHost.items[0].stdout.trim()),
+        runNoHost: JSON.parse(rRun.runNoHost.items[0].stdout.trim()),
+        emptyRun: JSON.parse(rRun.emptyRun.items[0].stdout.trim()),
+        emptyTmpl: JSON.parse(rRun.emptyTmpl.items[0].stdout.trim()),
+        gRun: rRun.$.gRun,
+        eRun: rRun.$.eRun,
+        lRun: rRun.$.lRun,
+        innerHost: JSON.parse(rRun.innerHost.items[0].stdout.trim()),
+        innerNoHost: JSON.parse(rRun.innerNoHost.items[0].stdout.trim()),
+        afterInner: JSON.parse(rRun.afterInner.items[0].stdout.trim()),
+        grpHost: JSON.parse(rGrp.grpHost.items[0].stdout.trim()),
+        gGrp: rGrp.$.gGrp,
+        eGrp: rGrp.$.eGrp,
+        lGrp: rGrp.$.lGrp,
+        dGrp: rGrp.$.dGrp,
+        scriptHost: JSON.parse(rGrp.scriptHost.stdout.trim()),
+        afterGrp: JSON.parse(rGrp.afterGrp.items[0].stdout.trim()),
+        cmdUnset: JSON.parse(rGrp.cmdUnset.items[0].stdout.trim()),
+        afterSetOverNull: JSON.parse(rGrp.afterSetOverNull.items[0].stdout.trim()),
+        eAfterSet: rGrp.$.eAfterSet,
+        uHost: JSON.parse(rUndef.uHost.items[0].stdout.trim()),
+        hostStillSet: process.env.FNET_NULL_HOST,
+      }));
+    `);
+    expect(r.status, r.stderr).toBe(0);
+    expect(JSON.parse(r.stdout.trim())).toEqual({
+      runHost: { has: false, val: null },
+      runNoHost: { has: false, val: null },
+      emptyRun: { has: true, val: '' },
+      emptyTmpl: { has: true, val: '' },
+      gRun: null,
+      eRun: false,
+      lRun: {},
+      innerHost: { has: true, val: 'inner_set' },
+      innerNoHost: { has: true, val: 'inner_nohost' },
+      afterInner: { has: false, val: null },
+      grpHost: { has: false, val: null },
+      gGrp: null,
+      eGrp: false,
+      lGrp: {},
+      dGrp: { name: 'FNET_NULL_HOST', deleted: false },
+      scriptHost: { has: false, val: null },
+      afterGrp: { has: true, val: 'outer_val' },
+      cmdUnset: { has: false, val: null },
+      afterSetOverNull: { has: true, val: 'won_over_null' },
+      eAfterSet: true,
+      uHost: { has: false, val: null },
+      hostStillSet: 'from_host',
+    });
+  });
 });
 
 describe('#28.1: per-run exitCode and first-failure process.exitCode', () => {
@@ -397,5 +516,53 @@ describe('#28.3: raw {{$.path}} resolution in txt::join', () => {
       badStr: { exitCode: 1, message: 'Text join failed: Join requires: input (array)' },
       badMissing: { exitCode: 1, message: 'Text join failed: Join requires: input (array)' },
     });
+  });
+});
+
+describe('pipe:: first-step tracking and json::get path validation', () => {
+  test('passes null and undefined through pipe:: without substituting step text', async () => {
+    const r = await runSnippet(`
+      import shellFlow from ${JSON.stringify(DIST_ESM)};
+      const rNull = await shellFlow({
+        commands: [{ 'pipe::out': ['echo null', 'json::parse::j', 'txt::upper::u'] }],
+      });
+      const rUndef = await shellFlow({
+        commands: [
+          { 'json::parse::o': '{"a":1}' },
+          { 'pipe::out': ['echo $.o.no', 'json::get::g', 'txt::upper::u'] },
+        ],
+      });
+      const rFirst = await shellFlow({
+        commands: [{ 'pipe::out': ['txt::upper::u'] }],
+      });
+      console.log(JSON.stringify({
+        nullOut: rNull.$,
+        undefOut: { u: rUndef.$.u, out: rUndef.$.out },
+        firstOut: rFirst.$,
+      }));
+    `);
+    expect(r.status, r.stderr).toBe(0);
+    expect(JSON.parse(r.stdout.trim())).toEqual({
+      nullOut: { j: null, u: 'NULL', out: 'NULL' },
+      undefOut: { u: 'UNDEFINED', out: 'UNDEFINED' },
+      firstOut: { u: 'TXT::UPPER::U', out: 'TXT::UPPER::U' },
+    });
+  });
+
+  test('json::get rejects non-string paths cleanly', async () => {
+    const r = await runSnippet(`
+      import shellFlow from ${JSON.stringify(DIST_ESM)};
+      const out = [];
+      for (const badPath of [5, null, { a: 1 }]) {
+        const res = await shellFlow({ commands: [{ 'json::get::x': badPath }] });
+        out.push({ exitCode: res.exitCode, message: res.error?.message || '' });
+      }
+      console.log(JSON.stringify(out));
+    `);
+    expect(JSON.parse(r.stdout.trim())).toEqual([
+      { exitCode: 1, message: 'JSON get failed: Path must be a string' },
+      { exitCode: 1, message: 'JSON get failed: Path must be a string' },
+      { exitCode: 1, message: 'JSON get failed: Path must be a string' },
+    ]);
   });
 });

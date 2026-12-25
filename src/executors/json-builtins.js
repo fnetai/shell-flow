@@ -89,7 +89,10 @@ export async function executeJsonGet(path, contextName, context, runtimeContext)
   try {
     // Process any templates in the path
     const processedPath = processTemplates(path, context);
-    
+    if (typeof processedPath !== 'string') {
+      throw new Error('Path must be a string');
+    }
+
     // Split path and traverse
     const parts = processedPath.split('.');
     let value = context;

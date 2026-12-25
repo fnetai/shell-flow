@@ -1,5 +1,6 @@
 const isWin = process.platform === 'win32';
 const FNET_RUNS_KEY = 'FNET_RUNS';
+const isUnset = (v) => v === undefined || v === null;
 
 function findEnvKey(obj, name) {
   if (!obj) return null;
@@ -57,7 +58,7 @@ export function createEnvOverlay(initialEnv) {
 
   if (initialEnv && typeof initialEnv === 'object') {
     for (const [k, v] of Object.entries(initialEnv)) {
-      if (v === undefined) {
+      if (isUnset(v)) {
         deleteEnvKey(values, k);
         deleted.add(k);
       } else {
@@ -102,7 +103,7 @@ export function setEnvValue(overlay, name, value, stepEnv = null) {
  * @returns {boolean} Whether the variable existed before deletion
  */
 export function deleteEnvValue(overlay, name, stepEnv = null) {
-  const existed = hasEnvKey(overlay.values, name) || (stepEnv ? hasEnvKey(stepEnv, name) : false);
+  const existed = hasEnvKey(mergeStepEnv(overlay, stepEnv), name);
   deleteEnvKey(overlay.values, name);
   overlay.deleted.add(name);
   if (stepEnv) {
@@ -113,17 +114,33 @@ export function deleteEnvValue(overlay, name, stepEnv = null) {
 
 /**
  * Returns a fresh env map merging the per-run overlay values with optional step-level env.
+ * `null` and `undefined` in stepEnv unset the variable for that step/group.
  */
 export function mergeStepEnv(overlay, stepEnv) {
   const merged = { ...overlay.values };
   if (stepEnv && typeof stepEnv === 'object') {
     for (const [k, v] of Object.entries(stepEnv)) {
-      if (v !== undefined) {
+      if (isUnset(v)) {
+        deleteEnvKey(merged, k);
+      } else {
         setEnvKey(merged, k, String(v));
       }
     }
   }
   return merged;
+}
+
+/**
+ * Returns the deleted key set combining run-level deletions and step-level `null`/`undefined` unsets.
+ */
+export function deletedEnvKeys(overlay, stepEnv) {
+  const hasStepUnset = stepEnv && typeof stepEnv === 'object' && Object.values(stepEnv).some(isUnset);
+  if (!hasStepUnset) return overlay.deleted;
+  const out = new Set(overlay.deleted);
+  for (const [k, v] of Object.entries(stepEnv)) {
+    if (isUnset(v)) out.add(k);
+  }
+  return out;
 }
 
 /**

@@ -63,7 +63,7 @@ commands:
 ```
 
 - `wdir` is relative to the folder `frun` was started in and applies to nested blocks that do not set their own.
-- `env` is added to the existing environment; it does not replace it. A nested block's `env` adds to the run's and outer block's `env`, with the inner value winning.
+- `env` is added to the existing environment; it does not replace it. A nested block's `env` adds to the run's and outer block's `env`, with the inner value winning. Setting a variable to `null` (or `undefined`) unsets it for that run or block; an empty string stays an empty string.
 
 ## Only for some steps
 
