@@ -3,14 +3,14 @@ import { processTemplates } from '../utils/index.js';
 import executeCommand from './executeCommand.js';
 
 /** Runs a builtin command under the active run and scope (never a detached ProcessManager). */
-async function runAlone(command, env, wdir, run, scope) {
+async function runAlone(command, env, wdir, run, scope, deletedEnvKeys = null) {
   if (run && scope) {
-    await executeCommand(command, env, wdir, null, run, scope);
+    await executeCommand(command, env, wdir, null, run, scope, deletedEnvKeys);
     return;
   }
   const processManager = new ProcessManager();
   try {
-    await executeCommand(command, env, wdir, null, new Run(processManager), null);
+    await executeCommand(command, env, wdir, null, new Run(processManager), null, deletedEnvKeys);
   } finally {
     await processManager.dispose();
   }
@@ -63,7 +63,7 @@ export async function executeSleep(seconds, _env, _wdir, context, _run = null, s
  * Executes an echo command: shell-executed on POSIX so shell expansions ($USER, $((2+3)))
  * continue working, and written directly to stdout (awaiting completion) on Windows.
  */
-export async function executeEcho(message, env, wdir, context, run = null, scope = null) {
+export async function executeEcho(message, env, wdir, context, run = null, scope = null, deletedEnvKeys = null) {
   try {
     scope?.throwIfCancelled();
     const processedMessage = processTemplates(message, context);
@@ -75,7 +75,7 @@ export async function executeEcho(message, env, wdir, context, run = null, scope
     }
     const safeMessage = String(processedMessage).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
     const command = `echo "${safeMessage}"`;
-    await runAlone(command, env, wdir, run, scope);
+    await runAlone(command, env, wdir, run, scope, deletedEnvKeys);
   } catch (error) {
     if (scope?.isCancelled || isScopeCancel(error)) throw error;
     throw new ShellError(`Echo operation failed: ${error.message}`, 'echo', 1);
@@ -142,7 +142,7 @@ async function pauseWithReadline(msg, scope) {
  * - Windows: uses cancellable readline with `terminal: false` so Ctrl+C stays a
  *   console event, and fails cleanly when input closes before Enter.
  */
-export async function executePause(message, env, wdir, context, run = null, scope = null) {
+export async function executePause(message, env, wdir, context, run = null, scope = null, deletedEnvKeys = null) {
   try {
     scope?.throwIfCancelled();
     let displayMessage;
@@ -163,7 +163,7 @@ export async function executePause(message, env, wdir, context, run = null, scop
     const command = `echo "${safeMsg}" && read REPLY`;
 
     try {
-      await runAlone(command, env, wdir, run, scope);
+      await runAlone(command, env, wdir, run, scope, deletedEnvKeys);
     } catch (err) {
       if (scope?.isCancelled || isScopeCancel(err)) throw err;
       throw new Error('the input ended before Enter was pressed');

@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import path from 'node:path';
-import { ShellError, childEnv } from '../core/index.js';
+import { ShellError, applyDeletedEnvKeys, childEnv } from '../core/index.js';
 
 /**
  * Executes a single shell command and streams output to active stdout and stderr.
@@ -11,9 +11,10 @@ import { ShellError, childEnv } from '../core/index.js';
  * @param {Object} [captureParent] - Where to keep the output instead of showing it.
  * @param {import('../core/Run.js').default} run - The run it belongs to.
  * @param {import('../core/Scope.js').default} [scope] - Active group cancellation scope.
+ * @param {Set<string>|null} [deletedEnvKeys] - Keys deleted in the per-run env overlay.
  * @returns {Promise<void>} Resolves when the command completes.
  */
-export default async function executeCommand(command, env, wdir, captureParent, run, scope = null) {
+export default async function executeCommand(command, env, wdir, captureParent, run, scope = null, deletedEnvKeys = null) {
   scope?.throwIfCancelled();
   if (run.isHeld) await run.mayGoOn();
   scope?.throwIfCancelled();
@@ -33,7 +34,7 @@ export default async function executeCommand(command, env, wdir, captureParent, 
     const pcs = spawn(command, {
       shell: true,
       stdio: captureParent ? 'pipe' : 'inherit',
-      env: scope ? scope.env(env) : childEnv(env),
+      env: scope ? scope.env(env, deletedEnvKeys) : applyDeletedEnvKeys(childEnv(env), env, deletedEnvKeys),
       cwd: wdir ? path.resolve(wdir) : process.cwd(),
       detached: false
     });

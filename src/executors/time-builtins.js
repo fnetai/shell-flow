@@ -83,25 +83,53 @@ export async function executeTimeParse(input, contextName, context, runtimeConte
   }
 }
 
+function parseFiniteNumber(value, fieldName) {
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) {
+      throw new Error(`Invalid ${fieldName}: must be a finite number`);
+    }
+    return value;
+  }
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (trimmed === '') {
+      throw new Error(`Invalid ${fieldName}: must be a finite number`);
+    }
+    const num = Number(trimmed);
+    if (!Number.isFinite(num)) {
+      throw new Error(`Invalid ${fieldName}: "${value}" is not a valid number`);
+    }
+    return num;
+  }
+  throw new Error(`Invalid ${fieldName}: must be a finite number`);
+}
+
 /**
  * Adds time to timestamp and writes to runtime context ($)
  */
 export async function executeTimeAdd(config, contextName, context, runtimeContext) {
   try {
     const processedConfig = processTemplates(config, context);
-    const { timestamp, amount, unit = 'milliseconds' } = processedConfig;
-    
-    if (!timestamp || amount === undefined) {
+    if (!processedConfig || typeof processedConfig !== 'object') {
       throw new Error('Add requires: timestamp, amount');
     }
-    
-    let milliseconds = amount;
-    if (unit === 'seconds') milliseconds = amount * 1000;
-    else if (unit === 'minutes') milliseconds = amount * 60 * 1000;
-    else if (unit === 'hours') milliseconds = amount * 60 * 60 * 1000;
-    else if (unit === 'days') milliseconds = amount * 24 * 60 * 60 * 1000;
-    
-    const result = timestamp + milliseconds;
+    const { timestamp, amount, unit = 'milliseconds' } = processedConfig;
+
+    if (timestamp === undefined || timestamp === null || timestamp === '' ||
+        amount === undefined || amount === null || amount === '') {
+      throw new Error('Add requires: timestamp, amount');
+    }
+
+    const ts = parseFiniteNumber(timestamp, 'timestamp');
+    const amt = parseFiniteNumber(amount, 'amount');
+
+    let milliseconds = amt;
+    if (unit === 'seconds') milliseconds = amt * 1000;
+    else if (unit === 'minutes') milliseconds = amt * 60 * 1000;
+    else if (unit === 'hours') milliseconds = amt * 60 * 60 * 1000;
+    else if (unit === 'days') milliseconds = amt * 24 * 60 * 60 * 1000;
+
+    const result = ts + milliseconds;
     runtimeContext[contextName] = result;
   } catch (error) {
     throw new ShellError(`Time add failed: ${error.message}`, 'time::add', 1);
@@ -114,19 +142,26 @@ export async function executeTimeAdd(config, contextName, context, runtimeContex
 export async function executeTimeDiff(config, contextName, context, runtimeContext) {
   try {
     const processedConfig = processTemplates(config, context);
-    const { from, to, unit = 'milliseconds' } = processedConfig;
-    
-    if (!from || !to) {
+    if (!processedConfig || typeof processedConfig !== 'object') {
       throw new Error('Diff requires: from, to');
     }
-    
-    let diff = to - from;
-    
+    const { from, to, unit = 'milliseconds' } = processedConfig;
+
+    if (from === undefined || from === null || from === '' ||
+        to === undefined || to === null || to === '') {
+      throw new Error('Diff requires: from, to');
+    }
+
+    const fromTs = parseFiniteNumber(from, 'from');
+    const toTs = parseFiniteNumber(to, 'to');
+
+    let diff = toTs - fromTs;
+
     if (unit === 'seconds') diff = diff / 1000;
     else if (unit === 'minutes') diff = diff / (60 * 1000);
     else if (unit === 'hours') diff = diff / (60 * 60 * 1000);
     else if (unit === 'days') diff = diff / (24 * 60 * 60 * 1000);
-    
+
     runtimeContext[contextName] = diff;
   } catch (error) {
     throw new ShellError(`Time diff failed: ${error.message}`, 'time::diff', 1);

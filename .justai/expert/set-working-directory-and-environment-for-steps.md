@@ -62,9 +62,8 @@ commands:
       - echo "$NODE_ENV"
 ```
 
-- `wdir` is relative to the folder `frun` was started in.
-- `env` is added to the existing environment; it does not replace it.
-- Both apply to every step of the group, and to nested blocks that do not set their own.
+- `wdir` is relative to the folder `frun` was started in and applies to nested blocks that do not set their own.
+- `env` is added to the existing environment; it does not replace it. A nested block's `env` adds to the run's and outer block's `env`, with the inner value winning.
 
 ## Only for some steps
 

@@ -4,6 +4,15 @@
 import 'tree-kill';
 
 export { atEnd, childEnv, leave } from '@fnet/end-tree';
+export {
+  applyDeletedEnvKeys,
+  createEnvOverlay,
+  deleteEnvValue,
+  getEnvValue,
+  hasEnvKey,
+  mergeStepEnv,
+  setEnvValue,
+} from './envOverlay.js';
 export { default as ProcessManager } from './ProcessManager.js';
 export { default as Run } from './Run.js';
 export { default as Scope, isScopeCancel, makeScopeCancel } from './Scope.js';

@@ -97,7 +97,7 @@ In a node project the import is enough; the builder adds the dependency.
 | `commands` | a command, a list, or a group object; the syntax of a command group |
 | `parallel` | a list to run at the same time; used only when `commands` is absent |
 | `context` | your values for templates: `context: { name }` gives `{{name}}` |
-| `env`, `wdir` | environment variables and working directory for all commands |
+| `env`, `wdir` | environment variables and working directory for all commands. `env::set` and `env::delete` stay inside the run and do not change the caller's `process.env` |
 | `onError` | `stop` (default), `continue` or `throw` |
 | `retry` | `true` or `{ attempts, delay, factor, maxDelay, codes }` for every command |
 | `processManager` | a shared `ProcessManager`, see below |
@@ -123,8 +123,7 @@ A block with `captureName: build` puts the output of its steps in `result.build`
 
 - With `onError: stop` a failing command does not throw. The run stops, the function returns,
   and `exitCode` and `error` say what happened. Check them.
-- It also sets the exit code of the current process. A flow or node that goes on after a
-  failed shell step still ends with that code, unless it sets `process.exitCode` itself.
+- It also sets the exit code of the current process if it is not set yet, so the process keeps the code of the first failed run. `result.exitCode` always belongs to its own run (a successful run after a failed one returns `0`).
 - With `onError: throw` the function rejects with the error.
 - An `exit:` step ends the whole process. Do not use it in a call whose result you need.
 
