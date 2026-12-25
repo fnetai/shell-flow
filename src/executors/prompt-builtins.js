@@ -2,7 +2,9 @@ import { createInterface } from 'node:readline';
 import { ShellError, isScopeCancel } from '../core/index.js';
 
 function createRL() {
-  return createInterface({ input: process.stdin, output: process.stdout });
+  // terminal: false keeps the terminal in cooked mode so Ctrl+C sends a real SIGINT
+  // (ending the command with 130 like any other command), and avoids readline double-echo.
+  return createInterface({ input: process.stdin, output: process.stdout, terminal: false });
 }
 
 function askQuestion(rl, prompt, transform, scope) {
@@ -11,16 +13,27 @@ function askQuestion(rl, prompt, transform, scope) {
     return Promise.reject(scope.reason);
   }
   return new Promise((resolve, reject) => {
-    const onAbort = () => {
+    let settled = false;
+    const done = (fn, arg) => {
+      if (settled) return;
+      settled = true;
+      scope?.signal?.removeEventListener('abort', onAbort);
+      rl.removeListener('close', onClose);
+      rl.removeListener('SIGINT', onSigint);
       rl.close();
-      reject(scope.reason);
+      fn(arg);
+    };
+    const onAbort = () => done(reject, scope.reason);
+    const onClose = () => done(reject, new Error('the input ended before an answer was given'));
+    const onSigint = () => {
+      const err = new Error('Interrupted');
+      err.code = 'PROMPT_CANCELLED';
+      done(reject, err);
     };
     scope?.signal?.addEventListener('abort', onAbort, { once: true });
-    rl.question(prompt, (ans) => {
-      scope?.signal?.removeEventListener('abort', onAbort);
-      rl.close();
-      resolve(transform(ans));
-    });
+    rl.once('close', onClose);
+    rl.once('SIGINT', onSigint);
+    rl.question(prompt, (ans) => done(resolve, transform(ans)));
   });
 }
 
@@ -67,6 +80,7 @@ export async function executePromptConfirm(input, contextName, context, runtimeC
   } catch (error) {
     if (scope?.isCancelled || isScopeCancel(error)) throw scope?.reason ?? error;
     if (error instanceof ShellError) throw error;
+    if (error?.code === 'PROMPT_CANCELLED') throw new ShellError('Interrupted', 'prompt::confirm', 130);
     throw new ShellError(`prompt::confirm failed: ${error.message}`, 'prompt::confirm', 1);
   }
 }
@@ -100,6 +114,7 @@ export async function executePromptText(input, contextName, context, runtimeCont
     runtimeContext[contextName] = result;
   } catch (error) {
     if (scope?.isCancelled || isScopeCancel(error)) throw scope?.reason ?? error;
+    if (error?.code === 'PROMPT_CANCELLED') throw new ShellError('Interrupted', 'prompt::text', 130);
     throw new ShellError(`prompt::text failed: ${error.message}`, 'prompt::text', 1);
   }
 }
