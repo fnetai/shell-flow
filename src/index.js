@@ -1,5 +1,5 @@
 // Import core modules
-import { ProcessManager, Run, Scope, StepFormError, childEnv, createEnvOverlay, isScopeCancel, leave, mergeStepEnv } from './core/index.js';
+import { ProcessManager, Run, Scope, StepFormError, childEnv, createEnvOverlay, deletedEnvKeys, isScopeCancel, leave, mergeStepEnv } from './core/index.js';
 
 const IDENT_KEY_RE = /^[A-Za-z_][A-Za-z0-9_-]*$/;
 
@@ -551,15 +551,16 @@ export default async function ({
               : capture;
 
             const cmdEnv = mergeStepEnv(envOverlay, stepEnv);
+            const cmdDeleted = deletedEnvKeys(envOverlay, stepEnv);
             if (cmdRetryConfig) {
               await withRetry(
-                () => executeCommand(actualCommand, cmdEnv, wdir, captureTarget, run, scope, envOverlay.deleted),
+                () => executeCommand(actualCommand, cmdEnv, wdir, captureTarget, run, scope, cmdDeleted),
                 cmdRetryConfig,
                 scope,
                 run
               );
             } else {
-              await executeCommand(actualCommand, cmdEnv, wdir, captureTarget, run, scope, envOverlay.deleted);
+              await executeCommand(actualCommand, cmdEnv, wdir, captureTarget, run, scope, cmdDeleted);
             }
 
             // If expression capture was used, store it in captureRoot AND $ context
@@ -671,7 +672,7 @@ export default async function ({
                     if (typeof processedStep === 'string') {
                       // Shell command: capture stdout, use as next pipeValue
                       const pipeCapture = { items: [] };
-                      await executeCommand(processedStep, mergeStepEnv(envOverlay, stepEnv), wdir, pipeCapture, run, scope, envOverlay.deleted);
+                      await executeCommand(processedStep, mergeStepEnv(envOverlay, stepEnv), wdir, pipeCapture, run, scope, deletedEnvKeys(envOverlay, stepEnv));
                       if (pipeCapture.items.length > 0) {
                         pipeValue = pipeCapture.items[pipeCapture.items.length - 1].stdout;
                         if (typeof pipeValue === 'string') {
@@ -706,15 +707,16 @@ export default async function ({
                 const captureTarget = expressionCaptureName ? { items: [] } : capture;
 
                 const cmdEnv = mergeStepEnv(envOverlay, stepEnv);
+                const cmdDeleted = deletedEnvKeys(envOverlay, stepEnv);
                 if (cmdRetryConfig) {
                   await withRetry(
-                    () => executeCommand(nestedCommand, cmdEnv, wdir, captureTarget, run, scope, envOverlay.deleted),
+                    () => executeCommand(nestedCommand, cmdEnv, wdir, captureTarget, run, scope, cmdDeleted),
                     cmdRetryConfig,
                     scope,
                     run
                   );
                 } else {
-                  await executeCommand(nestedCommand, cmdEnv, wdir, captureTarget, run, scope, envOverlay.deleted);
+                  await executeCommand(nestedCommand, cmdEnv, wdir, captureTarget, run, scope, cmdDeleted);
                 }
 
                 if (expressionCaptureName && captureTarget) {
@@ -764,19 +766,19 @@ export default async function ({
               if (keys.length !== 1) {
                 throw new StepFormError('Echo command object must contain only the "echo" key');
               }
-              await executeEcho(cmd.echo, mergeStepEnv(envOverlay, stepEnv), wdir, context, run, scope, envOverlay.deleted);
+              await executeEcho(cmd.echo, mergeStepEnv(envOverlay, stepEnv), wdir, context, run, scope, deletedEnvKeys(envOverlay, stepEnv));
             } else if ('filemap' in cmd) {
               // Process the filemap command
               await executeFilemap(cmd.filemap, env, wdir, context, scope);
             } else if ('pause' in cmd) {
               // Process the pause command
-              await executePause(cmd.pause, mergeStepEnv(envOverlay, stepEnv), wdir, context, run, scope, envOverlay.deleted);
+              await executePause(cmd.pause, mergeStepEnv(envOverlay, stepEnv), wdir, context, run, scope, deletedEnvKeys(envOverlay, stepEnv));
             } else if (cmd.steps) {
               const nextStepEnv = cmd.env ? { ...(stepEnv || {}), ...cmd.env } : stepEnv;
               const runSteps = async (activeScope) => {
                 const executeSteps = async () => {
                   if (cmd.useScript) {
-                    await executeStepsWithScript(cmd.steps, mergeStepEnv(envOverlay, nextStepEnv), cmd.wdir || wdir, cmd.captureName, captureRoot, run, activeScope, envOverlay.deleted);
+                    await executeStepsWithScript(cmd.steps, mergeStepEnv(envOverlay, nextStepEnv), cmd.wdir || wdir, cmd.captureName, captureRoot, run, activeScope, deletedEnvKeys(envOverlay, nextStepEnv));
                   } else {
                     await this.processCommands(cmd.steps, cmd.onError || onError, cmd.env || env, cmd.wdir || wdir, cmd.captureName, captureRoot, cmdRetryConfig, cmdLoopContext, activeScope, 'steps', nextStepEnv);
                   }
@@ -828,10 +830,11 @@ export default async function ({
             } else if (typeof cmd.command === 'string') {
               const nextStepEnv = cmd.env ? { ...(stepEnv || {}), ...cmd.env } : stepEnv;
               const cmdEnv = mergeStepEnv(envOverlay, nextStepEnv);
+              const cmdDeleted = deletedEnvKeys(envOverlay, nextStepEnv);
               const cmdWdir = cmd.wdir || wdir;
               const cmdCapture = cmd.captureName ? { items: [] } : capture;
               const runSingle = async (activeScope) => {
-                const execOne = () => executeCommand(cmd.command, cmdEnv, cmdWdir, cmdCapture, run, activeScope, envOverlay.deleted);
+                const execOne = () => executeCommand(cmd.command, cmdEnv, cmdWdir, cmdCapture, run, activeScope, cmdDeleted);
                 if (cmdRetryConfig) {
                   await withRetry(execOne, cmdRetryConfig, activeScope, run);
                 } else {
