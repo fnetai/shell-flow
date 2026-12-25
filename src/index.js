@@ -86,7 +86,7 @@ function parseStatement(processor, statement) {
   };
 }
 
-async function dispatchBuiltin(processor, statement, input, originalInput, fullContext, runtimeContext, scope = null, envOverlay = null, stepEnv = null, fromPipe = false) {
+async function dispatchBuiltin(processor, statement, input, originalInput, fullContext, runtimeContext, scope = null, envOverlay = null, stepEnv = null, fromPipe = false, run = null) {
   // For prompt::, allow shorthand: prompt::<contextName> defaults to confirm operation
   let operation, contextName;
   if (processor === 'prompt' && !statement.includes('::')) {
@@ -106,7 +106,7 @@ async function dispatchBuiltin(processor, statement, input, originalInput, fullC
     case 'time': await dispatchTime(operation, contextName, input, fullContext, runtimeContext); break;
     case 'assert': await dispatchAssert(operation, contextName, input, fullContext, runtimeContext); break;
     case 'env': await dispatchEnv(operation, contextName, input, fullContext, runtimeContext, envOverlay, stepEnv); break;
-    case 'prompt': await dispatchPrompt(operation, contextName, input, fullContext, runtimeContext, scope); break;
+    case 'prompt': await dispatchPrompt(operation, contextName, input, fullContext, runtimeContext, scope, run); break;
   }
 }
 
@@ -216,10 +216,10 @@ async function dispatchEnv(operation, contextName, input, fullContext, runtimeCo
   }
 }
 
-async function dispatchPrompt(operation, contextName, input, fullContext, runtimeContext, scope = null) {
+async function dispatchPrompt(operation, contextName, input, fullContext, runtimeContext, scope = null, run = null) {
   switch (operation) {
-    case 'confirm': await executePromptConfirm(input, contextName, fullContext, runtimeContext, scope); break;
-    case 'text': await executePromptText(input, contextName, fullContext, runtimeContext, scope); break;
+    case 'confirm': await executePromptConfirm(input, contextName, fullContext, runtimeContext, scope, run); break;
+    case 'text': await executePromptText(input, contextName, fullContext, runtimeContext, scope, run); break;
     default: throw new Error(`Unknown prompt operation: ${operation}. Supported: confirm, text`);
   }
 }
@@ -665,7 +665,7 @@ export default async function ({
                         // Builtin: use pipeValue as input (preserving null/undefined after first step)
                         const { operation, contextName } = parseStatement(parsedPipe.processor, parsedPipe.statement);
                         const builtinInput = hasPipeValue ? pipeValue : processedStep;
-                        await dispatchBuiltin(parsedPipe.processor, parsedPipe.statement, builtinInput, builtinInput, effectiveContext, runtimeContext, scope, envOverlay, stepEnv, hasPipeValue);
+                        await dispatchBuiltin(parsedPipe.processor, parsedPipe.statement, builtinInput, builtinInput, effectiveContext, runtimeContext, scope, envOverlay, stepEnv, hasPipeValue, run);
                         // Read back the result from runtimeContext
                         pipeValue = runtimeContext[contextName];
                         hasPipeValue = true;
@@ -695,7 +695,7 @@ export default async function ({
                   const originalInput = typeof originalCmd === 'object' && originalCmd[expressionKey]
                     ? originalCmd[expressionKey]
                     : nestedCommand;
-                  await dispatchBuiltin(parsed.processor, parsed.statement, nestedCommand, originalInput, effectiveContext, runtimeContext, scope, envOverlay, stepEnv);
+                  await dispatchBuiltin(parsed.processor, parsed.statement, nestedCommand, originalInput, effectiveContext, runtimeContext, scope, envOverlay, stepEnv, false, run);
                   nestedCommand = null;
                   break;
                 } else {

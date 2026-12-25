@@ -1,5 +1,6 @@
 import { ProcessManager, Run, ShellError, isScopeCancel } from '../core/index.js';
 import executeCommand from './executeCommand.js';
+import { readNonTtyLine } from './stdin-lines.js';
 
 /** Runs a builtin command under the active run and scope (never a detached ProcessManager). */
 async function runAlone(command, env, wdir, run, scope, deletedEnvKeys = null) {
@@ -108,7 +109,13 @@ export async function executeFilemap(config, _env, wdir, context, scope = null) 
   }
 }
 
-async function pauseWithReadline(msg, scope) {
+async function pauseWithReadline(msg, scope, run) {
+  if (!process.stdin.isTTY) {
+    process.stdout.write(`${msg}\n`);
+    const line = await readNonTtyLine(scope, run);
+    if (line === null) throw new Error('the input ended before Enter was pressed');
+    return;
+  }
   const rlModule = await import('node:readline');
   const rl = rlModule.createInterface({
     input: process.stdin,
@@ -154,7 +161,7 @@ export async function executePause(message, env, wdir, context, run = null, scop
 
     const msg = displayMessage || 'Press Enter to continue...';
     if (process.platform === 'win32') {
-      await pauseWithReadline(msg, scope);
+      await pauseWithReadline(msg, scope, run);
       return;
     }
 
