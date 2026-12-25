@@ -45,6 +45,8 @@ queries:
   - "My captured value is empty in the next step"
   - "{{$.ver.items.0.stdout}} prints nothing inside steps:"
   - "The captured output has a trailing newline"
+  - "{{name}} in a file is replaced when I read it"
+  - "Are templates in the output of a command filled in?"
   - "The captured command printed nothing to the terminal"
 ---
 
@@ -115,6 +117,23 @@ commands:
 ```
 
 A group that needs `$` therefore has the list shape, without `description` and `usage`.
+
+## Text from outside that holds `{{...}}`
+
+Templates are filled in once, in the text that you write in the group. What a step reads from
+outside is data: the text of a file, the output of a command, an HTTP response. If it holds
+`{{name}}`, it stays as it is.
+
+```yaml
+# notes.txt holds the text {{who}}
+commands:
+  show:
+    - file::read::notes: notes.txt
+    - txt::trim::text: "{{$.notes}}"         # $.text is "{{who}}", not the value of who
+```
+
+The same holds in `pipe::`, in nested blocks and in `echo:`. Up to 0.8.0 a built-in operation
+and a nested block filled such text in a second time.
 
 ## What else writes to `$`
 
