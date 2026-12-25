@@ -1,7 +1,7 @@
 npm-default:
   type: npm
   enabled: true
-  version: "0.9.0"
+  version: "0.9.1"
   params:
     # bin: fnet-shell-flow
     name: "@fnet/shell-flow"
