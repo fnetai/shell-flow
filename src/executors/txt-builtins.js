@@ -90,10 +90,34 @@ export async function executeTxtSplit(config, contextName, context, runtimeConte
  */
 export async function executeTxtJoin(config, contextName, context, runtimeContext) {
   try {
-    const processedConfig = processTemplates(config, context);
-    const { input, delimiter = ',' } = processedConfig;
+    if (!config || typeof config !== 'object') {
+      throw new Error('Join requires: input (array)');
+    }
 
-    if (!input || !Array.isArray(input)) {
+    let input;
+    if (typeof config.input === 'string') {
+      const templateMatch = config.input.match(/^\{\{\s*\$\.([^}|?!]+?)\s*\}\}$/);
+      if (templateMatch) {
+        const rawPath = templateMatch[1].trim().replace(/\[(['"]?(\w+)['"]?)\]/g, '.$2');
+        let value = context?.$;
+        for (const part of rawPath.split('.')) {
+          if (value === null || value === undefined || !Object.prototype.hasOwnProperty.call(value, part)) {
+            value = undefined;
+            break;
+          }
+          value = /^\d+$/.test(part) ? value[parseInt(part, 10)] : value[part];
+        }
+        input = value;
+      } else {
+        input = processTemplates(config.input, context);
+      }
+    } else {
+      input = processTemplates(config.input, context);
+    }
+
+    const delimiter = config.delimiter !== undefined ? processTemplates(config.delimiter, context) : ',';
+
+    if (!Array.isArray(input)) {
       throw new Error('Join requires: input (array)');
     }
 

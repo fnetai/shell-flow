@@ -1,4 +1,4 @@
-import { ShellError } from '../core/index.js';
+import { ShellError, deleteEnvValue, getEnvValue, hasEnvKey, mergeStepEnv, setEnvValue } from '../core/index.js';
 import { processTemplates } from '../utils/index.js';
 
 /**
@@ -10,11 +10,12 @@ import { processTemplates } from '../utils/index.js';
  * @param {Object} runtimeContext - Runtime context object ($)
  * @returns {Promise<void>}
  */
-export async function executeEnvGet(input, contextName, context, runtimeContext) {
+export async function executeEnvGet(input, contextName, context, runtimeContext, envOverlay = null, stepEnv = null) {
   try {
     const processedInput = processTemplates(input, context);
     const varName = String(processedInput).trim();
-    const value = process.env[varName];
+    const envMap = envOverlay ? mergeStepEnv(envOverlay, stepEnv) : process.env;
+    const value = getEnvValue(envMap, varName);
 
     runtimeContext[contextName] = value !== undefined ? value : null;
   } catch (error) {
@@ -31,7 +32,7 @@ export async function executeEnvGet(input, contextName, context, runtimeContext)
  * @param {Object} runtimeContext - Runtime context object ($)
  * @returns {Promise<void>}
  */
-export async function executeEnvSet(input, contextName, context, runtimeContext) {
+export async function executeEnvSet(input, contextName, context, runtimeContext, envOverlay = null, stepEnv = null) {
   try {
     const processedInput = processTemplates(input, context);
 
@@ -52,7 +53,11 @@ export async function executeEnvSet(input, contextName, context, runtimeContext)
     const name = String(varName).trim();
     const val = String(value);
 
-    process.env[name] = val;
+    if (envOverlay) {
+      setEnvValue(envOverlay, name, val, stepEnv);
+    } else {
+      process.env[name] = val;
+    }
     runtimeContext[contextName] = { name, value: val, set: true };
   } catch (error) {
     if (error instanceof ShellError) throw error;
@@ -69,11 +74,12 @@ export async function executeEnvSet(input, contextName, context, runtimeContext)
  * @param {Object} runtimeContext - Runtime context object ($)
  * @returns {Promise<void>}
  */
-export async function executeEnvExists(input, contextName, context, runtimeContext) {
+export async function executeEnvExists(input, contextName, context, runtimeContext, envOverlay = null, stepEnv = null) {
   try {
     const processedInput = processTemplates(input, context);
     const varName = String(processedInput).trim();
-    const exists = varName in process.env;
+    const envMap = envOverlay ? mergeStepEnv(envOverlay, stepEnv) : process.env;
+    const exists = hasEnvKey(envMap, varName);
 
     runtimeContext[contextName] = exists;
   } catch (error) {
@@ -90,7 +96,7 @@ export async function executeEnvExists(input, contextName, context, runtimeConte
  * @param {Object} runtimeContext - Runtime context object ($)
  * @returns {Promise<void>}
  */
-export async function executeEnvList(input, contextName, context, runtimeContext) {
+export async function executeEnvList(input, contextName, context, runtimeContext, envOverlay = null, stepEnv = null) {
   try {
     const processedInput = processTemplates(input, context);
     const pattern = String(processedInput).trim();
@@ -99,8 +105,9 @@ export async function executeEnvList(input, contextName, context, runtimeContext
     const regexStr = '^' + pattern.replace(/\*/g, '.*') + '$';
     const regex = new RegExp(regexStr);
 
+    const envMap = envOverlay ? mergeStepEnv(envOverlay, stepEnv) : process.env;
     const matches = {};
-    for (const [key, value] of Object.entries(process.env)) {
+    for (const [key, value] of Object.entries(envMap)) {
       if (regex.test(key)) {
         matches[key] = value;
       }
@@ -121,13 +128,18 @@ export async function executeEnvList(input, contextName, context, runtimeContext
  * @param {Object} runtimeContext - Runtime context object ($)
  * @returns {Promise<void>}
  */
-export async function executeEnvDelete(input, contextName, context, runtimeContext) {
+export async function executeEnvDelete(input, contextName, context, runtimeContext, envOverlay = null, stepEnv = null) {
   try {
     const processedInput = processTemplates(input, context);
     const varName = String(processedInput).trim();
-    const existed = varName in process.env;
+    let existed;
 
-    delete process.env[varName];
+    if (envOverlay) {
+      existed = deleteEnvValue(envOverlay, varName, stepEnv);
+    } else {
+      existed = varName in process.env;
+      delete process.env[varName];
+    }
     runtimeContext[contextName] = { name: varName, deleted: existed };
   } catch (error) {
     throw new ShellError(`env::delete failed: ${error.message}`, 'env::delete', 1);

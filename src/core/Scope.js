@@ -1,4 +1,5 @@
 import { childEnv, endChildren, newMark } from '@fnet/end-tree';
+import { applyDeletedEnvKeys } from './envOverlay.js';
 
 const MAX_STARTS = 10_000;
 
@@ -138,8 +139,8 @@ export default class Scope {
     return this.#stopping;
   }
 
-  env(baseEnv) {
-    return childEnv(baseEnv, this.#marks);
+  env(baseEnv, deletedKeys = null) {
+    return applyDeletedEnvKeys(childEnv(baseEnv, this.#marks), baseEnv, deletedKeys);
   }
 
   throwIfCancelled() {

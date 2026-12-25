@@ -3,7 +3,7 @@ import { unlinkSync } from 'node:fs';
 import { writeFile, unlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { ShellError, atEnd, childEnv } from '../core/index.js';
+import { ShellError, applyDeletedEnvKeys, atEnd, childEnv } from '../core/index.js';
 
 /**
  * Executes a sequence of shell commands using a temporary script file.
@@ -16,9 +16,10 @@ import { ShellError, atEnd, childEnv } from '../core/index.js';
  * @param {Object} captureRoot - Root object to store captured output.
  * @param {import('../core/Run.js').default} run - The run it belongs to.
  * @param {import('../core/Scope.js').default} [scope] - Active group cancellation scope.
+ * @param {Set<string>|null} [deletedEnvKeys] - Keys deleted in the per-run env overlay.
  * @returns {Promise<void>} Resolves when all commands complete.
  */
-export default async function executeStepsWithScript(steps, env, wdir, captureName, captureRoot, run, scope = null) {
+export default async function executeStepsWithScript(steps, env, wdir, captureName, captureRoot, run, scope = null, deletedEnvKeys = null) {
   scope?.throwIfCancelled();
   const { nanoid } = await import('nanoid');
   const cwd = wdir ? path.resolve(wdir) : process.cwd();
@@ -86,19 +87,20 @@ export default async function executeStepsWithScript(steps, env, wdir, captureNa
         resolve();
       };
 
+      const spawnEnv = scope ? scope.env(env, deletedEnvKeys) : applyDeletedEnvKeys(childEnv(env), env, deletedEnvKeys);
       const pcs = isWindows
         ? spawn(process.env.COMSPEC || 'cmd.exe', ['/d', '/s', '/c', `""${scriptPath}""`], {
             shell: false,
             windowsVerbatimArguments: true,
             stdio: captureName ? 'pipe' : 'inherit',
-            env: scope ? scope.env(env) : childEnv(env),
+            env: spawnEnv,
             cwd,
             detached: false,
           })
         : spawn(interpreter, [scriptPath], {
             shell: false,
             stdio: captureName ? 'pipe' : 'inherit',
-            env: scope ? scope.env(env) : childEnv(env),
+            env: spawnEnv,
             cwd,
             detached: false,
           });
