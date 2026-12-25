@@ -655,8 +655,8 @@ export default async function ({
 
                   for (const pipeStep of pipeSteps) {
                     scope.throwIfCancelled();
-                    // Process templates for this step (includes current context)
-                    const processedStep = processTemplates(pipeStep, effectiveContext);
+                    // Already filled once when the command/block started; do not re-expand pipe steps.
+                    const processedStep = pipeStep;
 
                     if (typeof processedStep === 'string' && processedStep.includes('::')) {
                       // Check if it's a builtin expression

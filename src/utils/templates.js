@@ -65,7 +65,7 @@ export function processTemplates(input, context) {
     const nextCtx = ownCtx ? { ...context, ...ownCtx } : context;
     return Object.fromEntries(
       Object.entries(input).map(([k, v]) => {
-        if (k.startsWith('each::') || k.startsWith('pipe::')) return [k, v];
+        if (k.startsWith('each::')) return [k, v];
         if (k === 'context') return [k, ownCtx ?? processTemplates(v, context)];
         return [k, processTemplates(v, nextCtx)];
       })

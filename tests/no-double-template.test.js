@@ -232,3 +232,34 @@ test('nested blocks, pipe::, echo:, group context, and each:: do not fill templa
     await fs.rm(dir, { recursive: true, force: true });
   }
 });
+
+test('pipe:: resolves strict {{x!}} before its first step runs (top level and inside steps:)', async () => {
+  const savedExitCode = process.exitCode;
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'sf-pipe-strict-'));
+  const topFile = path.join(dir, 'top.txt');
+  const stepFile = path.join(dir, 'step.txt');
+  try {
+    const rTop = await shellFlow({
+      onError: 'stop',
+      commands: [
+        { 'pipe::p': [`touch ${JSON.stringify(topFile)}`, 'echo {{x!}}'] },
+      ],
+    });
+    assert.equal(rTop.exitCode, 1);
+    assert.match(rTop.error?.message || '', /Required template variable not found: x/);
+    await assert.rejects(() => fs.access(topFile));
+
+    const rStep = await shellFlow({
+      onError: 'stop',
+      commands: [
+        { steps: [{ 'pipe::p': [`touch ${JSON.stringify(stepFile)}`, 'echo {{x!}}'] }] },
+      ],
+    });
+    assert.equal(rStep.exitCode, 1);
+    assert.match(rStep.error?.message || '', /Required template variable not found: x/);
+    await assert.rejects(() => fs.access(stepFile));
+  } finally {
+    process.exitCode = savedExitCode;
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
