@@ -33,7 +33,9 @@ export default async function executeCommand(command, env, wdir, captureParent, 
 
     const pcs = spawn(command, {
       shell: true,
-      stdio: captureParent ? 'pipe' : 'inherit',
+      stdio: captureParent
+        ? (captureParent.stdoutOnly ? ['inherit', 'pipe', 'inherit'] : 'pipe')
+        : 'inherit',
       env: scope ? scope.env(env, deletedEnvKeys) : applyDeletedEnvKeys(childEnv(env), env, deletedEnvKeys),
       cwd: wdir ? path.resolve(wdir) : process.cwd(),
       detached: false
@@ -56,9 +58,11 @@ export default async function executeCommand(command, env, wdir, captureParent, 
         capture.stdout += data.toString();
       });
 
-      pcs.stderr.on('data', (data) => {
-        capture.stderr += data.toString();
-      });
+      if (!captureParent.stdoutOnly) {
+        pcs.stderr.on('data', (data) => {
+          capture.stderr += data.toString();
+        });
+      }
     }
 
     // If cancelled (e.g. timeout or dispose()) and a setsid survivor holds stdout/stderr open,
@@ -87,6 +91,7 @@ export default async function executeCommand(command, env, wdir, captureParent, 
       }
       if (capture) {
         capture.code = code;
+        capture.signal = signal;
         captureParent.items.push(capture);
       }
 

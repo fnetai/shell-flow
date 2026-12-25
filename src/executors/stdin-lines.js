@@ -1,4 +1,5 @@
-import { spawn } from 'node:child_process';
+import { ProcessManager, Run, ShellError, isScopeCancel } from '../core/index.js';
+import executeCommand from './executeCommand.js';
 
 let winReader = null;
 
@@ -81,12 +82,13 @@ class SharedLineReader {
 /**
  * Read exactly one line from non-TTY stdin without buffering bytes meant for later
  * questions, `pause:`, or subsequent shell commands. Returns `null` on true EOF.
- * - POSIX: spawns `sh -c 'IFS= read -r line; st=$?; printf "%s" "$line"; exit $st'`
- *   with inherited stdin (preserves leading spaces, backslashes, and a final line
- *   without a trailing newline).
+ * - POSIX: runs `IFS= read -r line; st=$?; printf "%s" "$line"; exit $st` through
+ *   `executeCommand` with inherited stdin/stderr and captured stdout so the child
+ *   carries the tree mark, is tracked by `scope`/`run`, and waits on `run.mayGoOn`.
+ *   A child ended by a signal is never reported as EOF.
  * - Windows: reuses one shared line reader across `prompt::` and `pause:`.
  */
-export async function readNonTtyLine(scope = null) {
+export async function readNonTtyLine(scope = null, run = null) {
   if (scope?.signal?.aborted) throw scope.reason;
 
   if (process.platform === 'win32') {
@@ -94,34 +96,33 @@ export async function readNonTtyLine(scope = null) {
     return winReader.nextLine(scope);
   }
 
-  return new Promise((resolve, reject) => {
-    const child = spawn(
-      'sh',
-      ['-c', 'IFS= read -r line; st=$?; printf "%s" "$line"; exit $st'],
-      { stdio: ['inherit', 'pipe', 'inherit'] }
+  const activeRun = run ?? new Run(new ProcessManager());
+  const captureParent = { items: [], stdoutOnly: true };
+  let commandErr = null;
+  try {
+    await executeCommand(
+      'IFS= read -r line; st=$?; printf "%s" "$line"; exit $st',
+      {},
+      null,
+      captureParent,
+      activeRun,
+      scope
     );
-    const chunks = [];
-    let settled = false;
-    const finish = (fn, arg) => {
-      if (settled) return;
-      settled = true;
-      scope?.signal?.removeEventListener('abort', onAbort);
-      fn(arg);
-    };
-    const onAbort = () => {
-      try { child.kill('SIGTERM'); } catch {}
-      finish(reject, scope.reason);
-    };
-    scope?.signal?.addEventListener('abort', onAbort, { once: true });
-    child.stdout.on('data', (chunk) => chunks.push(chunk));
-    child.once('error', (err) => finish(reject, err));
-    child.once('close', (code) => {
-      const text = Buffer.concat(chunks).toString('utf8');
-      if (code !== 0 && text.length === 0) {
-        finish(resolve, null);
-        return;
-      }
-      finish(resolve, text.endsWith('\r') ? text.slice(0, -1) : text);
-    });
-  });
+  } catch (err) {
+    if (scope?.isCancelled || isScopeCancel(err)) throw scope?.reason ?? err;
+    commandErr = err;
+  }
+
+  const item = captureParent.items[0];
+  if (!item) {
+    throw commandErr ?? new ShellError('Reading input failed', 'read', 1);
+  }
+  if (item.signal) {
+    throw commandErr ?? new ShellError(`Process ended by signal ${item.signal}`, 'read', 128);
+  }
+  const text = item.stdout;
+  if (item.code !== 0 && text.length === 0) {
+    return null;
+  }
+  return text.endsWith('\r') ? text.slice(0, -1) : text;
 }

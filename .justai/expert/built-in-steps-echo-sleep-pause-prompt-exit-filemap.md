@@ -103,6 +103,14 @@ Without `abort` the answer is stored as `{{$.<name>}}` (`true` or `false`) for a
 A group that reads `$` has the list shape; see
 `use-the-output-of-one-step-in-a-later-step.md`.
 
+## Answer a question from a pipe or a script
+
+When stdin is not a terminal (a pipe or a redirected file), `prompt::confirm` and
+`prompt::text` read one line per question. Anything left in stdin stays available for the
+next question, `pause:`, and later shell commands. Reaching the end of input before an
+answer is given fails with exit code 1 (`the input ended before an answer was given`), and
+pressing `Ctrl+C` in a terminal ends the run with exit code 130.
+
 ## End the run
 
 ```yaml

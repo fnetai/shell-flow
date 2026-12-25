@@ -109,10 +109,10 @@ export async function executeFilemap(config, _env, wdir, context, scope = null) 
   }
 }
 
-async function pauseWithReadline(msg, scope) {
+async function pauseWithReadline(msg, scope, run) {
   if (!process.stdin.isTTY) {
     process.stdout.write(`${msg}\n`);
-    const line = await readNonTtyLine(scope);
+    const line = await readNonTtyLine(scope, run);
     if (line === null) throw new Error('the input ended before Enter was pressed');
     return;
   }
@@ -161,7 +161,7 @@ export async function executePause(message, env, wdir, context, run = null, scop
 
     const msg = displayMessage || 'Press Enter to continue...';
     if (process.platform === 'win32') {
-      await pauseWithReadline(msg, scope);
+      await pauseWithReadline(msg, scope, run);
       return;
     }
 

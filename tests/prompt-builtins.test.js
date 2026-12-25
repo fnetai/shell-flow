@@ -253,4 +253,108 @@ describe('shell-flow prompt:: Ctrl+C, line editing, and pipe reading', () => {
       try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {}
     }
   }, 20_000);
+
+  test.skipIf(process.platform === 'win32')('SIGINT and SIGTERM to a flow waiting on a piped prompt::text leave no child alive', async () => {
+    const py = `
+import os, signal, subprocess, sys, time
+def kids(p):
+    out = subprocess.run(["ps", "-axo", "pid,ppid"], capture_output=True, text=True).stdout.splitlines()[1:]
+    rows = [l.split() for l in out if len(l.split()) == 2]
+    res, todo = [], [str(p)]
+    while todo:
+        q = todo.pop()
+        for pid, ppid in rows:
+            if ppid == q:
+                res.append(int(pid)); todo.append(pid)
+    return res
+def alive(p):
+    try: os.kill(p, 0); return True
+    except OSError: return False
+sig = signal.SIGINT if sys.argv[2] == "SIGINT" else signal.SIGTERM
+code = f'import sf from "{sys.argv[1]}"; await sf({{ commands: [{{ "prompt::text::a": "A?" }}, "echo after"] }});'
+p = subprocess.Popen(["bun", "-e", code], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+deadline = time.time() + 4.0
+tracked = []
+while time.time() < deadline:
+    tracked = kids(p.pid)
+    if tracked: break
+    time.sleep(0.05)
+assert tracked, "expected prompt read child to be running"
+time.sleep(0.15)
+p.send_signal(sig)
+p.wait(timeout=8)
+left_deadline = time.time() + 3.0
+while time.time() < left_deadline:
+    left = [x for x in tracked if alive(x)]
+    if not left: break
+    time.sleep(0.05)
+left = [x for x in tracked if alive(x)]
+out = p.stdout.read().decode("utf-8", "replace")
+p.stdin.close()
+assert not left, f"{sys.argv[2]} left children alive: {left}; out={out!r}"
+`;
+    for (const sigName of ['SIGINT', 'SIGTERM']) {
+      const r = spawnSync('python3', ['-c', py, SHELL_FLOW_INDEX, sigName], {
+        cwd: ROOT,
+        encoding: 'utf8',
+        timeout: 15_000,
+      });
+      if (r.status !== 0) {
+        throw new Error(`${sigName} piped prompt test failed:\n${r.stdout}\n${r.stderr}`);
+      }
+    }
+  }, 30_000);
+
+  test.skipIf(process.platform === 'win32')('SIGINT and SIGTERM inside parallel: with a piped prompt::text leave no child alive and print no question failure', async () => {
+    const py = `
+import os, signal, subprocess, sys, time
+def kids(p):
+    out = subprocess.run(["ps", "-axo", "pid,ppid"], capture_output=True, text=True).stdout.splitlines()[1:]
+    rows = [l.split() for l in out if len(l.split()) == 2]
+    res, todo = [], [str(p)]
+    while todo:
+        q = todo.pop()
+        for pid, ppid in rows:
+            if ppid == q:
+                res.append(int(pid)); todo.append(pid)
+    return res
+def alive(p):
+    try: os.kill(p, 0); return True
+    except OSError: return False
+sig = signal.SIGINT if sys.argv[2] == "SIGINT" else signal.SIGTERM
+code = f'import sf from "{sys.argv[1]}"; await sf({{ commands: [{{ parallel: ["sleep 31", {{ "prompt::text::a": "A?" }}] }}, "echo after"] }});'
+p = subprocess.Popen(["bun", "-e", code], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+deadline = time.time() + 4.0
+tracked = []
+while time.time() < deadline:
+    tracked = kids(p.pid)
+    if len(tracked) >= 2: break
+    time.sleep(0.05)
+assert len(tracked) >= 2, f"expected parallel children, got {tracked}"
+time.sleep(0.15)
+p.send_signal(sig)
+p.wait(timeout=8)
+left_deadline = time.time() + 3.0
+while time.time() < left_deadline:
+    left = [x for x in tracked if alive(x)]
+    if not left: break
+    time.sleep(0.05)
+left = [x for x in tracked if alive(x)]
+out = p.stdout.read().decode("utf-8", "replace")
+p.stdin.close()
+assert not left, f"{sys.argv[2]} parallel left children alive: {left}; out={out!r}"
+assert "the input ended" not in out, f"unexpected question EOF error: {out!r}"
+assert "prompt::text failed" not in out, f"unexpected question failure line: {out!r}"
+`;
+    for (const sigName of ['SIGINT', 'SIGTERM']) {
+      const r = spawnSync('python3', ['-c', py, SHELL_FLOW_INDEX, sigName], {
+        cwd: ROOT,
+        encoding: 'utf8',
+        timeout: 15_000,
+      });
+      if (r.status !== 0) {
+        throw new Error(`${sigName} parallel piped prompt test failed:\n${r.stdout}\n${r.stderr}`);
+      }
+    }
+  }, 30_000);
 });
