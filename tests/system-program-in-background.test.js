@@ -27,8 +27,8 @@ const isAlive = (pid) => {
 describe.skipIf(process.platform === 'win32')('a system program left in the background', () => {
   test('a command knows its pipe, on macOS only', async () => {
     const res = await sf({ commands: ['capture::one::echo "${FNET_RUN_FDS:-none}"'] });
-    if (MAC) expect(res.one.items[0].stdout).toMatch(/^\d+=/);
-    else expect(res.one.items[0].stdout).toBe('none');
+    if (MAC) expect(res.one.items[0].stdout.trim()).toMatch(/^\d+=/);
+    else expect(res.one.items[0].stdout.trim()).toBe('none');
   });
 
   test('a script knows its pipe, on macOS only', async () => {
