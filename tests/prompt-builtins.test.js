@@ -431,4 +431,240 @@ assert "prompt::text failed" not in out, f"unexpected question failure line: {ou
       }
     }
   }, 30_000);
+
+  test('interactive: false rejects prompt::confirm, prompt::text, and pause: with PROMPT_NOT_ASKED across all onError modes without touching stdin, stdout, or process.exitCode', () => {
+    const cases = [
+      { label: 'prompt::confirm', step: { 'prompt::confirm::ok': 'Proceed?' }, command: 'prompt::confirm' },
+      { label: 'prompt::shorthand', step: { 'prompt::ok': 'Proceed?' }, command: 'prompt::confirm' },
+      { label: 'prompt::text', step: { 'prompt::text::name': 'Name?' }, command: 'prompt::text' },
+      { label: 'pause', step: { pause: 'Press Enter...' }, command: 'pause' },
+      { label: 'pipe::prompt::text', step: { 'pipe::p': ['echo ignored', 'prompt::text::name'] }, command: 'prompt::text' },
+    ];
+    for (const c of cases) {
+      for (const onError of [undefined, 'stop', 'continue', 'throw']) {
+        const opts = onError === undefined
+          ? { interactive: false, commands: [c.step] }
+          : { interactive: false, onError, commands: [c.step] };
+        const label = `${c.label} (onError=${onError ?? 'default'})`;
+        const r = runPipe(
+          `import sf from ${JSON.stringify(SHELL_FLOW_INDEX)};
+           import { spawnSync } from 'node:child_process';
+           try {
+             await sf(${JSON.stringify(opts)});
+             console.log('__JSON__:UNEXPECTED_OK');
+           } catch (e) {
+             const rest = spawnSync('cat', [], { stdio: ['inherit', 'pipe', 'inherit'], encoding: 'utf8' });
+             console.log('__JSON__:' + JSON.stringify({ name: e.name, code: e.code, command: e.command, message: e.message, procExit: process.exitCode ?? 0, rest: rest.stdout }));
+           }`,
+          'still-here\n'
+        );
+        expect(r.status, `${label}: ${r.stderr}`).toBe(0);
+        const beforeJson = r.stdout.split('__JSON__:')[0];
+        expect(beforeJson, `${label} should not write prompt to stdout`).not.toContain('Proceed?');
+        expect(beforeJson, `${label} should not write prompt to stdout`).not.toContain('Name?');
+        expect(beforeJson, `${label} should not write prompt to stdout`).not.toContain('Press Enter...');
+        const out = JSON.parse(r.stdout.split('__JSON__:').pop().trim());
+        expect(out.name, label).toBe('ShellError');
+        expect(out.code, label).toBe('PROMPT_NOT_ASKED');
+        expect(out.command, label).toBe(c.command);
+        expect(out.message, label).toBe(`Cannot ask '${c.command}' in a non-interactive mode; run the flow in a terminal.`);
+        expect(out.procExit, label).toBe(0);
+        expect(out.rest, label).toBe('still-here\n');
+      }
+    }
+  });
+
+  test('interactive: false rejects through parallel: (onError: continue) and top-level timeout', () => {
+    const rParallel = runPipe(
+      `import sf from ${JSON.stringify(SHELL_FLOW_INDEX)};
+       try {
+         await sf({
+           interactive: false,
+           onError: 'continue',
+           parallel: [
+             'true',
+             { 'prompt::text::name': 'Name?' },
+           ],
+         });
+         console.log('__JSON__:UNEXPECTED_OK');
+       } catch (e) {
+         console.log('__JSON__:' + JSON.stringify({ name: e.name, code: e.code, command: e.command, procExit: process.exitCode ?? 0 }));
+       }`,
+      'unused\n'
+    );
+    expect(rParallel.status, rParallel.stderr).toBe(0);
+    expect(JSON.parse(rParallel.stdout.split('__JSON__:').pop().trim())).toEqual({
+      name: 'ShellError',
+      code: 'PROMPT_NOT_ASKED',
+      command: 'prompt::text',
+      procExit: 0,
+    });
+
+    const rTimeout = runPipe(
+      `import sf from ${JSON.stringify(SHELL_FLOW_INDEX)};
+       try {
+         await sf({
+           interactive: false,
+           timeout: 5,
+           commands: [{ pause: 'Wait...' }],
+         });
+         console.log('__JSON__:UNEXPECTED_OK');
+       } catch (e) {
+         console.log('__JSON__:' + JSON.stringify({ name: e.name, code: e.code, command: e.command, procExit: process.exitCode ?? 0 }));
+       }`,
+      'unused\n'
+    );
+    expect(rTimeout.status, rTimeout.stderr).toBe(0);
+    expect(JSON.parse(rTimeout.stdout.split('__JSON__:').pop().trim())).toEqual({
+      name: 'ShellError',
+      code: 'PROMPT_NOT_ASKED',
+      command: 'pause',
+      procExit: 0,
+    });
+  });
+
+  test('interactive: false in a nested fork: records PROMPT_NOT_ASKED like any other fork failure', () => {
+    const r = runPipe(
+      `import sf from ${JSON.stringify(SHELL_FLOW_INDEX)};
+       const res = await sf({
+         interactive: false,
+         commands: [
+           { fork: [{ 'prompt::text::name': 'Name?' }] },
+           'sleep 0.3 && echo after',
+         ],
+       });
+       console.log('__JSON__:' + JSON.stringify({ exitCode: res.exitCode, procExit: process.exitCode ?? 0, error: res.error, errors: res.errors }));`,
+      'unused\n'
+    );
+    expect(r.status, r.stderr).toBe(1);
+    const beforeJson = r.stdout.split('__JSON__:')[0];
+    expect(beforeJson).toContain('after');
+    expect(beforeJson).not.toContain('Name?');
+    const out = JSON.parse(r.stdout.split('__JSON__:').pop().trim());
+    expect(out.exitCode).toBe(1);
+    expect(out.procExit).toBe(1);
+    expect(out.error.code).toBe('PROMPT_NOT_ASKED');
+    expect(out.error.command).toBe('prompt::text');
+    expect(out.error.message).toBe("Cannot ask 'prompt::text' in a non-interactive mode; run the flow in a terminal.");
+    expect(out.errors.map((e) => e.code)).toEqual(['PROMPT_NOT_ASKED']);
+  });
+
+  test('cancelled scope still wins over interactive: false', () => {
+    const r = runPipe(
+      `import { executePromptConfirm, executePromptText } from ${JSON.stringify(PROMPT_BUILTINS)};
+       import { executePause } from ${JSON.stringify(path.join(ROOT, 'src', 'executors', 'builtins.js'))};
+       import { Scope, makeScopeCancel } from ${JSON.stringify(path.join(ROOT, 'src', 'core', 'index.js'))};
+       const scope = new Scope();
+       const reason = makeScopeCancel('stopped early');
+       await scope.stop(reason);
+       const caught = [];
+       for (const fn of [
+         () => executePromptConfirm('Go?', 'ok', {}, {}, scope, null, false),
+         () => executePromptText('Name?', 'name', {}, {}, scope, null, false),
+         () => executePause('Wait...', {}, ${JSON.stringify(ROOT)}, {}, null, scope, null, false),
+       ]) {
+         try {
+           await fn();
+           caught.push('UNEXPECTED_OK');
+         } catch (e) {
+           caught.push({ same: e === reason, message: e.message, code: e.code ?? null });
+         }
+       }
+       console.log('__JSON__:' + JSON.stringify(caught));`,
+      'unused\n'
+    );
+    expect(r.status, r.stderr).toBe(0);
+    expect(JSON.parse(r.stdout.split('__JSON__:').pop().trim())).toEqual([
+      { same: true, message: 'stopped early', code: null },
+      { same: true, message: 'stopped early', code: null },
+      { same: true, message: 'stopped early', code: null },
+    ]);
+  });
+
+  test.skipIf(process.platform === 'win32')('without interactive, a reading child ended by a signal still fails with code 1 and wrapped message', () => {
+    const jsCode = `
+import { executePromptText } from ${JSON.stringify(PROMPT_BUILTINS)};
+import { executePause } from ${JSON.stringify(path.join(ROOT, 'src', 'executors', 'builtins.js'))};
+const results = {};
+try {
+  await executePromptText('Name?', 'name', {}, {});
+  results.text = 'UNEXPECTED_OK';
+} catch (e) {
+  results.text = { code: e.code, command: e.command, message: e.message };
+}
+try {
+  await executePause('Wait...', {}, process.cwd(), {});
+  results.pause = 'UNEXPECTED_OK';
+} catch (e) {
+  results.pause = { code: e.code, command: e.command, message: e.message };
+}
+console.log('\\n__JSON__:' + JSON.stringify(results));
+`;
+    const py = `
+import os, signal, subprocess, sys, time
+def kids(p):
+    out = subprocess.run(["ps", "-axo", "pid,ppid"], capture_output=True, text=True).stdout.splitlines()[1:]
+    rows = [l.split() for l in out if len(l.split()) == 2]
+    res, todo = [], [str(p)]
+    while todo:
+        q = todo.pop()
+        for pid, ppid in rows:
+            if ppid == q:
+                res.append(int(pid)); todo.append(pid)
+    return res
+p = subprocess.Popen(["bun", "-e", sys.argv[1]], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+for label in ("text", "pause"):
+    deadline = time.time() + 4.0
+    child = None
+    while time.time() < deadline:
+        c = kids(p.pid)
+        if c:
+            child = c[-1]
+            break
+        time.sleep(0.03)
+    if child is None:
+        p.kill()
+        out, _ = p.communicate(timeout=5)
+        sys.stderr.write(f"no reading child for {label}; out={out.decode('utf-8', 'replace')!r}\\n")
+        sys.exit(2)
+    time.sleep(0.05)
+    os.kill(child, signal.SIGTERM)
+    if label == "text":
+        gone = time.time() + 3.0
+        while time.time() < gone and child in kids(p.pid):
+            time.sleep(0.03)
+        time.sleep(0.1)
+out, _ = p.communicate(timeout=8)
+p.stdin.close()
+sys.stdout.write(out.decode("utf-8", "replace"))
+`;
+    const r = spawnSync('python3', ['-c', py, jsCode], {
+      cwd: ROOT,
+      encoding: 'utf8',
+      timeout: 15_000,
+    });
+    if (r.status !== 0) {
+      throw new Error(`signal wrap test failed (status=${r.status}):\n${r.stdout}\n${r.stderr}`);
+    }
+    const out = JSON.parse(r.stdout.split('__JSON__:').pop().trim());
+    expect(out.text.code).toBe(1);
+    expect(out.text.command).toBe('prompt::text');
+    expect(out.text.message).toContain('prompt::text failed:');
+    expect(out.pause.code).toBe(1);
+    expect(out.pause.command).toBe('pause');
+    expect(out.pause.message).toContain('Pause operation failed:');
+  }, 20_000);
+
+  test('interactive: true and omitted preserve normal piped prompt behavior', () => {
+    const r = runPipe(
+      `import sf from ${JSON.stringify(SHELL_FLOW_INDEX)};
+       const a = await sf({ commands: [{ 'prompt::text::who': 'Who?' }] });
+       const b = await sf({ interactive: true, commands: [{ 'prompt::confirm::ok': 'Ok?' }] });
+       console.log('\\n__JSON__:' + JSON.stringify({ a: a.$, b: b.$ }));`,
+      'Ada\ny\n'
+    );
+    expect(r.status, r.stderr).toBe(0);
+    const out = JSON.parse(r.stdout.split('__JSON__:').pop().trim());
+    expect(out).toEqual({ a: { who: 'Ada' }, b: { ok: true } });
+  });
 });

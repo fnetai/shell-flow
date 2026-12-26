@@ -16,5 +16,5 @@ export {
 } from './envOverlay.js';
 export { default as ProcessManager } from './ProcessManager.js';
 export { default as Run } from './Run.js';
-export { default as Scope, isScopeCancel, makeScopeCancel } from './Scope.js';
+export { default as Scope, isRefusedQuestion, isScopeCancel, makeScopeCancel } from './Scope.js';
 export { default as ShellError, StepFormError } from './ShellError.js';

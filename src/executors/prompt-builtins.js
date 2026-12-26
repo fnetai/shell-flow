@@ -1,6 +1,6 @@
 import { createInterface } from 'node:readline';
 import { ShellError, isScopeCancel } from '../core/index.js';
-import { readNonTtyLine } from './stdin-lines.js';
+import { readNonTtyLine, refuseWhenNotInteractive } from './stdin-lines.js';
 
 function createRL() {
   return createInterface({ input: process.stdin, output: process.stdout });
@@ -58,7 +58,8 @@ async function askQuestion(prompt, transform, scope, run) {
 /**
  * Asks a yes/no confirmation question and stores result in runtime context ($)
  */
-export async function executePromptConfirm(input, contextName, context, runtimeContext, scope = null, run = null) {
+export async function executePromptConfirm(input, contextName, context, runtimeContext, scope = null, run = null, interactive = true) {
+  refuseWhenNotInteractive('prompt::confirm', interactive, scope);
   try {
     scope?.throwIfCancelled();
 
@@ -104,7 +105,8 @@ export async function executePromptConfirm(input, contextName, context, runtimeC
 /**
  * Asks for text input and stores result in runtime context ($)
  */
-export async function executePromptText(input, contextName, context, runtimeContext, scope = null, run = null) {
+export async function executePromptText(input, contextName, context, runtimeContext, scope = null, run = null, interactive = true) {
+  refuseWhenNotInteractive('prompt::text', interactive, scope);
   try {
     scope?.throwIfCancelled();
 

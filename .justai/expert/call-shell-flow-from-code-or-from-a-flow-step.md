@@ -101,6 +101,7 @@ In a node project the import is enough; the builder adds the dependency.
 | `onError` | `stop` (default), `continue` or `throw` |
 | `retry` | `true` or `{ attempts, delay, factor, maxDelay, codes }` for every command |
 | `processManager` | a shared `ProcessManager`, see below |
+| `interactive` | set to `false` to reject `prompt::` and `pause:` with `ShellError` (`code: "PROMPT_NOT_ASKED"`) regardless of `onError` without touching stdin or setting `process.exitCode` (default `true`) |
 
 `frun` fills `context` with `args`, `argv` and `projectType`. In your own call the context is
 whatever you pass.

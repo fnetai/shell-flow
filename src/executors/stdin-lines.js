@@ -80,6 +80,20 @@ class SharedLineReader {
 }
 
 /**
+ * Refuses `prompt::` or `pause:` before reading stdin or writing to stdout when `interactive === false`.
+ * A cancelled scope still wins so cancellation is never reported as `PROMPT_NOT_ASKED`.
+ */
+export function refuseWhenNotInteractive(op, interactive, scope = null) {
+  if (interactive !== false) return;
+  scope?.throwIfCancelled();
+  throw new ShellError(
+    `Cannot ask '${op}' in a non-interactive mode; run the flow in a terminal.`,
+    op,
+    'PROMPT_NOT_ASKED'
+  );
+}
+
+/**
  * Read exactly one line from non-TTY stdin without buffering bytes meant for later
  * questions, `pause:`, or subsequent shell commands. Returns `null` on true EOF.
  * - POSIX: runs `IFS= read -r line; st=$?; printf "%s" "$line"; exit $st` through

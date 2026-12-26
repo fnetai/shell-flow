@@ -111,6 +111,15 @@ next question, `pause:`, and later shell commands. Reaching the end of input bef
 answer is given fails with exit code 1 (`the input ended before an answer was given`), and
 pressing `Ctrl+C` in a terminal ends the run with exit code 130.
 
+When a caller passes `interactive: false` to `@fnet/shell-flow`, `prompt::confirm`,
+`prompt::text`, and `pause:` reject the call directly with a `ShellError` whose `code` is
+`"PROMPT_NOT_ASKED"` (`Cannot ask '<op>' in a non-interactive mode; run the flow in a
+terminal.`) regardless of `onError` (`stop`, `continue`, or `throw`), without reading stdin,
+writing the prompt to stdout, or setting `process.exitCode`, so callers (such as a flow's
+`except:` block) catch it immediately. Inside a nested `fork:` block nothing awaits the fork,
+so it is recorded in `error`/`errors` like any other fork failure. Omitting `interactive`
+leaves the default behavior unchanged.
+
 ## End the run
 
 ```yaml

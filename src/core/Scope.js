@@ -23,6 +23,13 @@ export function makeScopeCancel(message = 'Scope cancelled', cause = null) {
 export const isScopeCancel = (error) => Boolean(error && error.isScopeCancel === true);
 
 /**
+ * Returns true when a `prompt::` or `pause:` step was refused because `interactive` is `false`.
+ * Callers rethrow this past `onError` (except inside a nested `fork:`, which records it because
+ * nothing awaits a fork) so a flow's `except:` block catches `code: "PROMPT_NOT_ASKED"`.
+ */
+export const isRefusedQuestion = (error) => Boolean(error && error.code === 'PROMPT_NOT_ASKED');
+
+/**
  * First-class cancellation, mark, and macOS `starts` scope for a shell-flow run or timed block.
  * Stopping a scope cancels everything inside it (loop, retry sleep, runAlone, nested parallel/steps/fork)
  * and sweeps all live children + `ownMark` carriers + macOS exited-command `starts` in one tree and one grace.
