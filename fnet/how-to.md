@@ -1163,10 +1163,10 @@ await shellFlow({
 **Environment Operations:**
 
 - `env::get::<name>: <varName>` - Read env var into `$` context (returns `null` if not set)
-- `env::set::<name>: [varName, value]` or `{name, value}` - Set env var in `process.env`
+- `env::set::<name>: [varName, value]` or `{name, value}` - Set env var for the current run (later commands and `env::get` in the same run see it; `process.env` and other runs do not)
 - `env::exists::<name>: <varName>` - Check if env var is defined (returns boolean)
 - `env::list::<name>: <pattern>` - List env vars matching a glob pattern (supports `*` wildcard)
-- `env::delete::<name>: <varName>` - Remove env var from `process.env`
+- `env::delete::<name>: <varName>` - Remove env var from the current run (`process.env` and other runs are untouched)
 
 **Key difference from static `env`:** The static `env` key on command groups sets env vars before commands run. `env::` operations happen *during* execution, can read values dynamically, and can propagate captured output or computed values to subsequent shell commands.
 

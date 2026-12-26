@@ -142,9 +142,10 @@ async function pauseWithReadline(msg, scope, run) {
 
 /**
  * Pauses execution and waits for the user to press Enter.
- * - POSIX: runs `echo "..." && read REPLY` in the shell (preserves `$VAR` expansion,
- *   leaves the terminal in cooked mode so Ctrl+C sends SIGINT, and leaves remaining
- *   stdin lines for later steps). Never falls back to readline on EOF.
+ * - POSIX: runs `echo "..." && { IFS= read -r REPLY || [ -n "$REPLY" ]; }` in the shell
+ *   (preserves `$VAR` expansion, leaves the terminal in cooked mode so Ctrl+C sends SIGINT,
+ *   leaves remaining stdin lines for later steps, accepts an unfinished final line without `\n`,
+ *   and still fails on empty EOF). Never falls back to readline on EOF.
  * - Windows: uses cancellable readline with `terminal: false` so Ctrl+C stays a
  *   console event, and fails cleanly when input closes before Enter.
  */
@@ -166,7 +167,7 @@ export async function executePause(message, env, wdir, context, run = null, scop
     }
 
     const safeMsg = String(msg).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
-    const command = `echo "${safeMsg}" && read REPLY`;
+    const command = `echo "${safeMsg}" && { IFS= read -r REPLY || [ -n "$REPLY" ]; }`;
 
     try {
       await runAlone(command, env, wdir, run, scope, deletedEnvKeys);
