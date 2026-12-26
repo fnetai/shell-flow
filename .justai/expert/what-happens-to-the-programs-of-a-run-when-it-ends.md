@@ -66,6 +66,10 @@ everybody has heard it.
 - **Only what the run started is touched.** A program that a script or your shell runs beside it is
   not, even when it is in the same group. How that is known: `how-does-flownet-know-which-processes-are-its-own.md` of
   `@fnet/end-tree`, the node that does the ending.
+- **A system program in the background on macOS** (`ssh -N -L ... &`, `/bin/sleep 60 &`) ends with its
+  step or run too, also when the shell that started it ends in the same moment (since 0.10.0; before,
+  such a program could be left running, mostly on a busy machine). A program that closes everything it
+  inherited can still be missed there.
 - **What a program runs to clean up is left alone.** A command it starts after it was told to end
   (`docker rm`, a last backup) is not told; it has until the five seconds are over.
 - **A run inside a run** (`frun` that runs `fnet cli`, a flow that runs a flow) ends its own programs.

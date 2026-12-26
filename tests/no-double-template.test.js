@@ -1,4 +1,4 @@
-import test from 'node:test';
+import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
@@ -6,6 +6,11 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import shellFlow from '../.workspace/bun/dist/default/esm/index.js';
+
+// A run that fails sets the exit code of the program it lives in, here the test program.
+after(() => {
+  process.exitCode = 0;
+});
 
 const TOKEN = '{{k}}';
 const DOLLAR_TOKEN = '{{$.secret}}';
