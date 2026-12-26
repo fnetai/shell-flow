@@ -70,7 +70,7 @@ export async function executePromptConfirm(input, contextName, context, runtimeC
       message = input;
     } else if (typeof input === 'object' && input !== null) {
       message = input.message || 'Confirm?';
-      defaultValue = input.default;
+      defaultValue = input.default ?? null;
       abort = input.abort === true;
     } else {
       message = 'Confirm?';
@@ -84,7 +84,7 @@ export async function executePromptConfirm(input, contextName, context, runtimeC
 
     let result;
     if (answer === '') {
-      result = defaultValue !== null ? defaultValue : false;
+      result = defaultValue != null ? defaultValue : false;
     } else {
       result = answer === 'y' || answer === 'yes';
     }
@@ -115,7 +115,7 @@ export async function executePromptText(input, contextName, context, runtimeCont
       message = input;
     } else if (typeof input === 'object' && input !== null) {
       message = input.message || 'Input:';
-      defaultValue = input.default !== undefined ? String(input.default) : null;
+      defaultValue = input.default !== undefined && input.default !== null ? String(input.default) : null;
     } else {
       message = 'Input:';
     }

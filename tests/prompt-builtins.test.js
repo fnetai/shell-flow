@@ -169,6 +169,80 @@ describe('shell-flow prompt:: Ctrl+C, line editing, and pipe reading', () => {
     expect(JSON.parse(r.stdout.split('__JSON__:').pop().trim())).toEqual({ who: 'anon' });
   });
 
+  test('prompt::confirm object without default stores false on empty answer, keeps defaults and y/n', () => {
+    const r = runPipe(
+      `import { executePromptConfirm } from ${JSON.stringify(PROMPT_BUILTINS)};
+       const ctx = {};
+       await executePromptConfirm({ message: 'A?' }, 'a', {}, ctx);
+       await executePromptConfirm({ message: 'B?', default: true }, 'b', {}, ctx);
+       await executePromptConfirm({ message: 'C?', default: false }, 'c', {}, ctx);
+       await executePromptConfirm({ message: 'D?' }, 'd', {}, ctx);
+       await executePromptConfirm({ message: 'E?' }, 'e', {}, ctx);
+       console.log('\\n__JSON__:' + JSON.stringify(ctx));`,
+      '\n\n\ny\nn\n'
+    );
+    if (r.status !== 0) throw new Error(`r.status=${r.status}\nstdout=${r.stdout}\nstderr=${r.stderr}`);
+    expect(r.status).toBe(0);
+    expect(JSON.parse(r.stdout.split('__JSON__:').pop().trim())).toEqual({
+      a: false,
+      b: true,
+      c: false,
+      d: true,
+      e: false,
+    });
+    expect(r.stdout).toContain('A? (y/n) ');
+    expect(r.stdout).toContain('B? (Y/n) ');
+    expect(r.stdout).toContain('C? (y/N) ');
+  });
+
+  test('prompt::text with default: null treats null as no default (no (null) hint, empty answer is "")', () => {
+    const r = runPipe(
+      `import { executePromptText } from ${JSON.stringify(PROMPT_BUILTINS)};
+       const ctx = {};
+       await executePromptText({ message: 'Who?', default: null }, 'who', {}, ctx);
+       console.log('\\n__JSON__:' + JSON.stringify(ctx));`,
+      '\n'
+    );
+    if (r.status !== 0) throw new Error(`r.status=${r.status}\nstdout=${r.stdout}\nstderr=${r.stderr}`);
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain('Who? ');
+    expect(r.stdout).not.toContain('(null)');
+    expect(JSON.parse(r.stdout.split('__JSON__:').pop().trim())).toEqual({ who: '' });
+  });
+
+  test.skipIf(process.platform === 'win32')('pause: accepts an unfinished final line and still fails on empty EOF', () => {
+    const rOk = runPipe(
+      `import sf from ${JSON.stringify(SHELL_FLOW_INDEX)};
+       await sf({ commands: [{ pause: 'Wait...' }] });
+       console.log('__OK__');`,
+      'ok'
+    );
+    expect(rOk.status, rOk.stderr).toBe(0);
+    expect(rOk.stdout).toContain('__OK__');
+
+    const rWs = runPipe(
+      `import sf from ${JSON.stringify(SHELL_FLOW_INDEX)};
+       await sf({ commands: [{ pause: 'Wait...' }] });
+       console.log('__OK__');`,
+      '   '
+    );
+    expect(rWs.status, rWs.stderr).toBe(0);
+    expect(rWs.stdout).toContain('__OK__');
+
+    const rEof = runPipe(
+      `import sf from ${JSON.stringify(SHELL_FLOW_INDEX)};
+       const res = await sf({ commands: [{ pause: 'Wait...' }] });
+       console.log('__JSON__:' + JSON.stringify({ exitCode: res.exitCode, error: res.error }));`,
+      ''
+    );
+    expect(rEof.status, rEof.stderr).toBe(1);
+    const res = JSON.parse(rEof.stdout.split('__JSON__:').pop().trim());
+    expect(res.exitCode).toBe(1);
+    expect(res.error.code).toBe(1);
+    expect(res.error.command).toBe('pause');
+    expect(res.error.message).toContain('the input ended before Enter was pressed');
+  });
+
   test.skipIf(process.platform === 'win32')('a question followed by cat from one pipe leaves remaining stdin intact', () => {
     const r = runPipe(
       `import { executePromptText } from ${JSON.stringify(PROMPT_BUILTINS)};
