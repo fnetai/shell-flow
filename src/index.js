@@ -1052,8 +1052,8 @@ export default async function ({
 
     return result;
   } catch (error) {
-    if (error === cancelError || run.isOver) throw error;
-    if (signalAborted) {
+    if (error === cancelError) throw error;
+    if (signalAborted && !run.isOver) {
       if (stopPromise) await stopPromise;
       await run.mayGoOn();
       throw cancelError;
