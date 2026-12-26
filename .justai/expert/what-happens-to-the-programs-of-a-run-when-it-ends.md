@@ -97,6 +97,29 @@ SIGTERM column.
 - **A captured command** waits until everybody has closed its output, also its background jobs, as `$(...)` of a
   shell does.
 
+## Cancel a run with `signal`
+
+```js
+const controller = new AbortController();
+await fnetShellFlow({ commands, signal: controller.signal });
+```
+
+Pass an optional `AbortSignal` to cancel one run without sending a signal to the whole program:
+
+- If `signal` is already aborted on entry, nothing starts and the call rejects immediately.
+- When `signal` aborts while the run is working, its root scope stops: `SIGTERM`, `gracefulTimeout`
+  (five seconds by default), then `SIGKILL` for the whole process tree — including children,
+  grandchildren, `parallel:`, `fork:`, and background commands started earlier in the same call.
+- Waiters inside the run (retry sleep, `sleep:`, `http::`, `prompt::`, `pause:`) stop at once.
+- The call rejects with a `ShellError` whose `code` is `'CANCELLED'`, whatever `onError` says, and
+  is never retried.
+- With an external `ProcessManager` (such as `frun`), only the cancelled run stops; other runs
+  sharing the manager keep running.
+- The abort listener is removed when the run finishes or rejects.
+- A background program left behind by an earlier, finished call belongs to the program root (each
+  call has its own scope and hands surviving background programs to the program root when it
+  finishes normally), so cancelling a later call leaves it alive until the program ends.
+
 ## Give programs more or less time
 
 ```js
@@ -111,6 +134,8 @@ five seconds. Runs that end together at a signal share the longest time of them.
 
 ## Limits
 
+- **`filemap:` cannot be aborted mid-way.** When `signal` aborts during `filemap:`, the call stops
+  waiting and rejects with `'CANCELLED'`, while the `filemap:` work may continue after the answer.
 - **A program that leaves on purpose** (`setsid`, a daemon) and whose parent has ended lives on.
 - **`kill -INT` to the run alone** is taken for a Ctrl+C: the programs have not heard it, and are told
   after half of the time.

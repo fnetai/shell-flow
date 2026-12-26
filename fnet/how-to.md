@@ -95,6 +95,7 @@ yarn add @fnet/shell-flow
   };
   gracefulTimeout?: number;              // Graceful termination window in ms (default: 5000)
   processManager?: ProcessManager;       // External ProcessManager for shared lifecycle
+  signal?: AbortSignal;                  // Optional AbortSignal to cancel this run and stop its process tree
 }
 ```
 

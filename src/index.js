@@ -1,5 +1,5 @@
 // Import core modules
-import { ProcessManager, Run, Scope, StepFormError, childEnv, createEnvOverlay, deletedEnvKeys, isScopeCancel, leave, mergeStepEnv } from './core/index.js';
+import { ProcessManager, Run, Scope, ShellError, StepFormError, childEnv, createEnvOverlay, deletedEnvKeys, isScopeCancel, leave, makeScopeCancel, mergeStepEnv } from './core/index.js';
 
 const IDENT_KEY_RE = /^[A-Za-z_][A-Za-z0-9_-]*$/;
 
@@ -369,6 +369,9 @@ function evaluateWhen(condition) {
  * @property {string} [wdir=process.cwd()] - Global working directory
  * @property {Object} [context] - Template context object
  * @property {boolean|RetryConfig} [retry=false] - Global retry configuration
+ * @property {number} [gracefulTimeout=5000] - Graceful termination window in milliseconds before SIGKILL
+ * @property {ProcessManager} [processManager] - External ProcessManager shared across runs
+ * @property {AbortSignal} [signal] - Optional AbortSignal to cancel this run and stop its process tree
  */
 
 /**
@@ -404,8 +407,13 @@ export default async function ({
   retry = false,
   timeout,
   gracefulTimeout,
-  processManager: externalProcessManager
+  processManager: externalProcessManager,
+  signal
 }) {
+  if (signal?.aborted) {
+    throw new ShellError('Shell command cancelled', undefined, 'CANCELLED');
+  }
+
   wdir = wdir || process.cwd();
 
   // Create runtime context namespace ($)
@@ -450,6 +458,29 @@ export default async function ({
   const run = new Run(processManager);
   const rootScope = new Scope({ processManager, grace: effectiveGrace });
   processManager.registerScope(rootScope);
+
+  const cancelError = new ShellError('Shell command cancelled', undefined, 'CANCELLED');
+  const scopeCancel = makeScopeCancel('Shell command cancelled', cancelError);
+  let signalAborted = false;
+  let stopPromise = null;
+  let onSignalAbort = null;
+  let abortRacePromise = null;
+
+  if (signal) {
+    let resolveAbort;
+    abortRacePromise = new Promise((resolve) => {
+      resolveAbort = resolve;
+    });
+    onSignalAbort = () => {
+      signalAborted = true;
+      stopPromise = rootScope.stop(scopeCancel);
+      stopPromise.then(
+        () => resolveAbort({ aborted: true }),
+        () => resolveAbort({ aborted: true })
+      );
+    };
+    signal.addEventListener('abort', onSignalAbort, { once: true });
+  }
 
   const runner = {
     async processCommands(commands, onError, env, wdir, captureName, captureRoot, retryConfig = globalRetryConfig, loopContext = {}, scope = rootScope, listLabel = 'commands', stepEnv = null, filled = false, rawCommands = null) {
@@ -952,35 +983,57 @@ export default async function ({
         processPromises.push(...fork.map(cmd =>
           runner.processCommands([cmd], onError, env, wdir, undefined, capture, globalRetryConfig, {}, activeScope)
             .catch(error => {
-              if (onError === 'throw') throw error;
+              if (onError === 'throw' || isScopeCancel(error) || activeScope.isCancelled || signalAborted) throw error;
             })
         ));
       }
       await Promise.all(processPromises);
     };
 
-    const parsedTopTimeout = parseShellTimeout(timeout);
-    if (parsedTopTimeout) {
-      try {
-        await withTimeout(rootScope, run, parsedTopTimeout, runRoot);
-      } catch (error) {
-        if (run.isOver || isScopeCancel(error)) throw error;
-        const lastError = { message: error.message, command: error.command, code: error.code, onError };
-        capture.error = lastError;
-        capture.errors = capture.errors || [];
-        capture.errors.push(lastError);
-        if (onError === 'stop') {
-          recordStopExitCode(error.code);
-        } else if (onError === 'throw') {
-          throw error;
+    const runExecution = async () => {
+      const parsedTopTimeout = parseShellTimeout(timeout);
+      if (parsedTopTimeout) {
+        try {
+          await withTimeout(rootScope, run, parsedTopTimeout, runRoot);
+        } catch (error) {
+          if (run.isOver || isScopeCancel(error) || signalAborted) throw error;
+          const lastError = { message: error.message, command: error.command, code: error.code, onError };
+          capture.error = lastError;
+          capture.errors = capture.errors || [];
+          capture.errors.push(lastError);
+          if (onError === 'stop') {
+            recordStopExitCode(error.code);
+          } else if (onError === 'throw') {
+            throw error;
+          }
         }
+      } else {
+        await runRoot(rootScope);
       }
-    } else {
-      await runRoot(rootScope);
-    }
 
-    // Told to end in its last step, it is not a success
-    await run.mayGoOn();
+      // Told to end in its last step, it is not a success
+      await run.mayGoOn();
+    };
+
+    if (abortRacePromise) {
+      const execPromise = runExecution();
+      execPromise.catch(() => {});
+      const outcome = await Promise.race([
+        execPromise.then(
+          () => ({ aborted: false, ok: true }),
+          (error) => ({ aborted: false, ok: false, error })
+        ),
+        abortRacePromise,
+      ]);
+      if (outcome.aborted || signalAborted) {
+        if (stopPromise) await stopPromise;
+        await run.mayGoOn();
+        throw cancelError;
+      }
+      if (!outcome.ok) throw outcome.error;
+    } else {
+      await runExecution();
+    }
 
     // Return capture data + runtime context ($) + exit code
     const result = {
@@ -999,12 +1052,21 @@ export default async function ({
 
     return result;
   } catch (error) {
+    if (error === cancelError || run.isOver) throw error;
+    if (signalAborted) {
+      if (stopPromise) await stopPromise;
+      await run.mayGoOn();
+      throw cancelError;
+    }
     // Make sure to terminate all processes even if an error occurs
     if (!isExternalPM) {
       await processManager.terminateAll();
     }
     throw error;
   } finally {
+    if (signal && onSignalAbort) {
+      signal.removeEventListener('abort', onSignalAbort);
+    }
     // One release mechanism for both local and external ProcessManagers:
     // - Local PM: dispose() cancels + ends registered scopes, then releases rootScope.
     // - External PM (e.g. frun): do NOT stop rootScope; it stays registered until idle and
