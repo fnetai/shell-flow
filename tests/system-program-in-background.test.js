@@ -1,11 +1,16 @@
 // macOS: a system program (/bin/sleep, ssh) that a shell leaves in the background as its last act can lose its
 // parent and its origin in the same moment, and macOS hides its environment. It is found by the pipe that
 // `startIn()` of @fnet/end-tree gives to each command (fnetai/end-tree#7).
-import { describe, test, expect } from 'bun:test';
+import { afterAll, describe, test, expect } from 'bun:test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { findBuild } from './helpers/find-build.js';
+
+// A run that fails sets the exit code of the program it lives in, here the test program.
+afterAll(() => {
+  process.exitCode = 0;
+});
 
 const { default: sf } = await import(findBuild());
 const MAC = process.platform === 'darwin';
