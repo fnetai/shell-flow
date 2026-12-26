@@ -96,6 +96,7 @@ yarn add @fnet/shell-flow
   gracefulTimeout?: number;              // Graceful termination window in ms (default: 5000)
   processManager?: ProcessManager;       // External ProcessManager for shared lifecycle
   signal?: AbortSignal;                  // Optional AbortSignal to cancel this run and stop its process tree
+  interactive?: boolean;                 // When false, prompt:: and pause: fail with code "PROMPT_NOT_ASKED" without touching stdin
 }
 ```
 
@@ -113,7 +114,7 @@ The library returns a result object containing execution metadata and captured d
   error?: {                                  // Last error details (if any)
     message: string;
     command: string;
-    code: number;
+    code: number | string;
     onError: string;
   };
   errors?: Array<{...}>;                     // All errors that occurred

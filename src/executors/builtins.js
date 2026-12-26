@@ -1,6 +1,6 @@
 import { ProcessManager, Run, ShellError, isScopeCancel } from '../core/index.js';
 import executeCommand from './executeCommand.js';
-import { readNonTtyLine } from './stdin-lines.js';
+import { readNonTtyLine, refuseWhenNotInteractive } from './stdin-lines.js';
 
 /** Runs a builtin command under the active run and scope (never a detached ProcessManager). */
 async function runAlone(command, env, wdir, run, scope, deletedEnvKeys = null) {
@@ -149,7 +149,8 @@ async function pauseWithReadline(msg, scope, run) {
  * - Windows: uses cancellable readline with `terminal: false` so Ctrl+C stays a
  *   console event, and fails cleanly when input closes before Enter.
  */
-export async function executePause(message, env, wdir, context, run = null, scope = null, deletedEnvKeys = null) {
+export async function executePause(message, env, wdir, context, run = null, scope = null, deletedEnvKeys = null, interactive = true) {
+  refuseWhenNotInteractive('pause', interactive, scope);
   try {
     scope?.throwIfCancelled();
     let displayMessage;

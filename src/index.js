@@ -1,5 +1,5 @@
 // Import core modules
-import { ProcessManager, Run, Scope, ShellError, StepFormError, childEnv, createEnvOverlay, deletedEnvKeys, isScopeCancel, leave, makeScopeCancel, mergeStepEnv } from './core/index.js';
+import { ProcessManager, Run, Scope, ShellError, StepFormError, childEnv, createEnvOverlay, deletedEnvKeys, isRefusedQuestion, isScopeCancel, leave, makeScopeCancel, mergeStepEnv } from './core/index.js';
 
 const IDENT_KEY_RE = /^[A-Za-z_][A-Za-z0-9_-]*$/;
 
@@ -86,7 +86,7 @@ function parseStatement(processor, statement) {
   };
 }
 
-async function dispatchBuiltin(processor, statement, input, originalInput, fullContext, runtimeContext, scope = null, envOverlay = null, stepEnv = null, fromPipe = false, run = null) {
+async function dispatchBuiltin(processor, statement, input, originalInput, fullContext, runtimeContext, scope = null, envOverlay = null, stepEnv = null, fromPipe = false, run = null, interactive = true) {
   // For prompt::, allow shorthand: prompt::<contextName> defaults to confirm operation
   let operation, contextName;
   if (processor === 'prompt' && !statement.includes('::')) {
@@ -106,7 +106,7 @@ async function dispatchBuiltin(processor, statement, input, originalInput, fullC
     case 'time': await dispatchTime(operation, contextName, input, fullContext, runtimeContext); break;
     case 'assert': await dispatchAssert(operation, contextName, input, fullContext, runtimeContext); break;
     case 'env': await dispatchEnv(operation, contextName, input, fullContext, runtimeContext, envOverlay, stepEnv); break;
-    case 'prompt': await dispatchPrompt(operation, contextName, input, fullContext, runtimeContext, scope, run); break;
+    case 'prompt': await dispatchPrompt(operation, contextName, input, fullContext, runtimeContext, scope, run, interactive); break;
   }
 }
 
@@ -216,10 +216,10 @@ async function dispatchEnv(operation, contextName, input, fullContext, runtimeCo
   }
 }
 
-async function dispatchPrompt(operation, contextName, input, fullContext, runtimeContext, scope = null, run = null) {
+async function dispatchPrompt(operation, contextName, input, fullContext, runtimeContext, scope = null, run = null, interactive = true) {
   switch (operation) {
-    case 'confirm': await executePromptConfirm(input, contextName, fullContext, runtimeContext, scope, run); break;
-    case 'text': await executePromptText(input, contextName, fullContext, runtimeContext, scope, run); break;
+    case 'confirm': await executePromptConfirm(input, contextName, fullContext, runtimeContext, scope, run, interactive); break;
+    case 'text': await executePromptText(input, contextName, fullContext, runtimeContext, scope, run, interactive); break;
     default: throw new Error(`Unknown prompt operation: ${operation}. Supported: confirm, text`);
   }
 }
@@ -372,6 +372,7 @@ function evaluateWhen(condition) {
  * @property {number} [gracefulTimeout=5000] - Graceful termination window in milliseconds before SIGKILL
  * @property {ProcessManager} [processManager] - External ProcessManager shared across runs
  * @property {AbortSignal} [signal] - Optional AbortSignal to cancel this run and stop its process tree
+ * @property {boolean} [interactive=true] - When false, prompt:: and pause: fail immediately with code "PROMPT_NOT_ASKED" without touching stdin
  */
 
 /**
@@ -408,7 +409,8 @@ export default async function ({
   timeout,
   gracefulTimeout,
   processManager: externalProcessManager,
-  signal
+  signal,
+  interactive = true
 }) {
   if (signal?.aborted) {
     throw new ShellError('Shell command cancelled', undefined, 'CANCELLED');
@@ -425,7 +427,7 @@ export default async function ({
   // Per-run exit code (process.exitCode keeps the first non-zero failure)
   let runExitCode = 0;
   const recordStopExitCode = (code) => {
-    const exitCode = code || 1;
+    const exitCode = typeof code === 'number' ? (code || 1) : 1;
     if (!runExitCode) runExitCode = exitCode;
     if (!process.exitCode) process.exitCode = exitCode;
   };
@@ -696,7 +698,7 @@ export default async function ({
                         // Builtin: use pipeValue as input (preserving null/undefined after first step)
                         const { operation, contextName } = parseStatement(parsedPipe.processor, parsedPipe.statement);
                         const builtinInput = hasPipeValue ? pipeValue : processedStep;
-                        await dispatchBuiltin(parsedPipe.processor, parsedPipe.statement, builtinInput, builtinInput, effectiveContext, runtimeContext, scope, envOverlay, stepEnv, hasPipeValue, run);
+                        await dispatchBuiltin(parsedPipe.processor, parsedPipe.statement, builtinInput, builtinInput, effectiveContext, runtimeContext, scope, envOverlay, stepEnv, hasPipeValue, run, interactive);
                         // Read back the result from runtimeContext
                         pipeValue = runtimeContext[contextName];
                         hasPipeValue = true;
@@ -726,7 +728,7 @@ export default async function ({
                   const originalInput = typeof originalCmd === 'object' && originalCmd[expressionKey]
                     ? originalCmd[expressionKey]
                     : nestedCommand;
-                  await dispatchBuiltin(parsed.processor, parsed.statement, nestedCommand, originalInput, effectiveContext, runtimeContext, scope, envOverlay, stepEnv, false, run);
+                  await dispatchBuiltin(parsed.processor, parsed.statement, nestedCommand, originalInput, effectiveContext, runtimeContext, scope, envOverlay, stepEnv, false, run, interactive);
                   nestedCommand = null;
                   break;
                 } else {
@@ -809,7 +811,7 @@ export default async function ({
               await executeFilemap(cmd.filemap, env, wdir, context, scope);
             } else if ('pause' in cmd) {
               // Process the pause command
-              await executePause(cmd.pause, mergeStepEnv(envOverlay, stepEnv), wdir, context, run, scope, deletedEnvKeys(envOverlay, stepEnv));
+              await executePause(cmd.pause, mergeStepEnv(envOverlay, stepEnv), wdir, context, run, scope, deletedEnvKeys(envOverlay, stepEnv), interactive);
             } else if (cmd.steps) {
               const nextStepEnv = cmd.env ? { ...(stepEnv || {}), ...cmd.env } : stepEnv;
               const runSteps = async (activeScope) => {
@@ -896,6 +898,9 @@ export default async function ({
         } catch (error) {
           // Told to end or cancelled by enclosing scope: NOT a command error.
           if (run.isOver || scope.isCancelled || isScopeCancel(error)) throw error;
+          // A refused question skips onError so callers catch PROMPT_NOT_ASKED;
+          // a nested fork: has no waiter, so it records the failure like any other fork error.
+          if (isRefusedQuestion(error) && listLabel !== 'fork') throw error;
 
           // Step-form mistakes (never carrying command output or parsed data) are always printed.
           if (error instanceof StepFormError) {
@@ -945,7 +950,11 @@ export default async function ({
       if (onError === 'stop') {
         await Promise.all(branches);
       } else {
-        await Promise.allSettled(branches);
+        const results = await Promise.allSettled(branches);
+        const promptNotAsked = results.find(
+          (r) => r.status === 'rejected' && isRefusedQuestion(r.reason)
+        );
+        if (promptNotAsked) throw promptNotAsked.reason;
       }
     },
 
@@ -983,7 +992,7 @@ export default async function ({
         processPromises.push(...fork.map(cmd =>
           runner.processCommands([cmd], onError, env, wdir, undefined, capture, globalRetryConfig, {}, activeScope)
             .catch(error => {
-              if (onError === 'throw' || isScopeCancel(error) || activeScope.isCancelled || signalAborted) throw error;
+              if (onError === 'throw' || isScopeCancel(error) || activeScope.isCancelled || signalAborted || isRefusedQuestion(error)) throw error;
             })
         ));
       }
@@ -996,7 +1005,7 @@ export default async function ({
         try {
           await withTimeout(rootScope, run, parsedTopTimeout, runRoot);
         } catch (error) {
-          if (run.isOver || isScopeCancel(error) || signalAborted) throw error;
+          if (run.isOver || isScopeCancel(error) || signalAborted || isRefusedQuestion(error)) throw error;
           const lastError = { message: error.message, command: error.command, code: error.code, onError };
           capture.error = lastError;
           capture.errors = capture.errors || [];
